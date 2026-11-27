@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BERT Lab: Devlin et al. 2018, in your browser</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 0; background: #f6f7f9; color: #1c2430; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1 { font-size: 29px; margin: 0 0 6px; }
+  h2 { font-size: 21px; margin: 0 0 8px; }
+  .sub { color: #5a6a7d; font-size: 16px; margin: 0 0 20px; line-height: 1.55; }
+  .card { background: #fff; border: 1px solid #dde3ea; border-radius: 10px; padding: 20px 22px; margin-bottom: 18px; }
+  .beats { background: #f0f4fa; border-radius: 8px; padding: 12px 16px; font-size: 15px; line-height: 1.65; margin-bottom: 14px; }
+  .beats b { color: #2563eb; }
+  button { background: #2563eb; color: #fff; border: none; border-radius: 7px; padding: 10px 18px; font-size: 15px; cursor: pointer; }
+  button:hover:not(:disabled) { background: #1d4fc4; }
+  button:disabled { background: #a9bcd8; cursor: default; }
+  button.green { background: #0e7a3d; }
+  button.green:hover:not(:disabled) { background: #0b6131; }
+  button.green:disabled { background: #9dbfab; }
+  select, input[type=text] { font-size: 15px; padding: 8px 10px; border: 1px solid #c4cedb; border-radius: 6px; }
+  input[type=text] { width: 100%; box-sizing: border-box; margin: 4px 0 8px; }
+  .status { font-size: 15px; margin-top: 10px; min-height: 22px; line-height: 1.5; }
+  .acc { font-weight: 700; color: #0e7a3d; }
+  canvas.chart { width: 100%; max-width: 560px; height: 150px; display: block; margin-top: 10px; }
+  .toks { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .tok { border: 1px solid #c4cedb; border-radius: 7px; padding: 5px 9px; font-size: 14px; background: #fff; text-align: center; line-height: 1.3; }
+  .tok small { display: block; color: #8494a9; font-size: 11px; }
+  .tok.special { background: #fdf0d5; border-color: #e3c878; }
+  .tok.segB { background: #fdeee2; border-color: #e8b98a; }
+  .tok.segA { background: #e9f1fe; border-color: #a9c3ee; }
+  .tok.clickable { cursor: pointer; }
+  .tok.clickable:hover { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,.25); }
+  .tok.masked { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .pred { margin: 6px 0; font-size: 15px; }
+  .predbar { display: inline-block; height: 12px; background: #0e7a3d; border-radius: 3px; vertical-align: middle; margin-right: 8px; }
+  .heat { border-collapse: collapse; margin-top: 10px; }
+  .heat td, .heat th { width: 34px; height: 34px; text-align: center; font-size: 10.5px; padding: 0; }
+  .heat th { color: #5a6a7d; font-weight: 600; padding: 2px; word-break: break-all; }
+  .probbar { height: 20px; background: #eef1f5; border-radius: 5px; overflow: hidden; margin: 8px 0; max-width: 460px; }
+  .probbar div { height: 100%; background: #0e7a3d; }
+  .note { font-size: 14px; color: #5a6a7d; line-height: 1.6; }
+  footer { color: #8494a9; font-size: 13px; line-height: 1.65; margin-top: 8px; }
+  label { font-size: 15px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>BERT Lab</h1>
+  <p class="sub">Paper #2 on the comps list: Devlin et al. (2018), BERT. The idea that changed the field: train one network by playing two games on raw text, guessing hidden words and guessing whether one sentence follows another, and the network that gets good at those games understands language well enough to be fine-tuned for almost anything. This page trains a real, tiny BERT in your browser, on 48 small sentences, so you can play with every piece of it.</p>
+
+  <div class="card">
+    <h2>Step 1: The tokenizer, how BERT reads</h2>
+    <div class="beats">
+      <b>This is what we start with:</b> plain sentences, typed by a person.<br>
+      <b>Next, this is what we have:</b> a WordPiece vocabulary. BERT does not read words, it reads pieces. Common words are one piece. Rare words are split into smaller pieces it knows, marked with ##, so almost nothing is truly unknown.<br>
+      <b>Next, this is what we do:</b> type below and watch your text get chopped. Every input also gets a [CLS] piece at the front, whose final vector will speak for the whole sentence, and [SEP] pieces marking where sentences end. Try the word learning, or a made-up word like unbreakable, and watch it split.<br>
+      <b>Next, this is what this is:</b> each piece becomes three vectors added together, one for the piece itself, one for its position, and one for which sentence it sits in. That sum is what enters the network.
+    </div>
+    <label>Sentence A</label>
+    <input type="text" id="tokA" value="the student is learning how neural networks learn">
+    <label>Sentence B (optional, makes it a pair)</label>
+    <input type="text" id="tokB" value="">
+    <div class="toks" id="tokOut"></div>
+    <p class="note" id="tokNote"></p>
+  </div>
+
+  <div class="card">
+    <h2>Step 2: Train the tiny BERT</h2>
+    <div class="beats">
+      <b>This is what we start with:</b> 48 short sentences arranged as 8 little documents, and a transformer with 2 layers, 2 attention heads, and about 30,000 numbers to learn. It knows nothing.<br>
+      <b>Next, this is what we have:</b> the paper's two training games. In the masked word game, about 15 percent of the pieces are hidden, most replaced by [MASK], some swapped for a random piece, some left alone, and the network must name the originals using both sides of the sentence, left and right. In the next sentence game, the [CLS] vector must say whether sentence B truly follows sentence A.<br>
+      <b>Next, this is what we do:</b> press train and watch both scores climb from chance. Guessing a hidden piece by luck scores about 0.3 percent. Guessing next sentence by luck scores 50 percent.<br>
+      <b>Next, this is what this is:</b> pre-training. No human labels anything. The sentences supervise themselves, and the price of getting good at these games is learning grammar, facts, and word meaning along the way.
+    </div>
+    <label>Epochs
+      <select id="epochs"><option>40</option><option selected>100</option><option>160</option></select>
+    </label>
+    <button id="train" style="margin-left:12px">Train BERT</button>
+    <p class="status" id="statusTrain">Not trained yet. The tokenizer above already works, it needs no training.</p>
+    <canvas class="chart" id="chart" width="560" height="150"></canvas>
+  </div>
+
+  <div class="card">
+    <h2>Step 3: Hide a word and ask the model</h2>
+    <div class="beats">
+      <b>This is what we start with:</b> a sentence the model trained on.<br>
+      <b>Next, this is what we have:</b> your trained model, reading in both directions at once.<br>
+      <b>Next, this is what we do:</b> click any word to hide it behind [MASK], and the model ranks its five best guesses with probabilities.<br>
+      <b>Next, this is what this is:</b> the masked word game, played live. Notice it can use words to the right of the mask just as much as words to the left. That bidirection is the whole reason BERT exists, and the thing the older left-to-right models could not do.
+    </div>
+    <label>Sentence
+      <select id="maskSentence" style="max-width:100%"></select>
+    </label>
+    <div class="toks" id="maskToks"></div>
+    <div id="predOut"><p class="note">Train the model in Step 2 first, then click a word here.</p></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 4: Look inside attention</h2>
+    <div class="beats">
+      <b>This is what we start with:</b> the same sentence, now running through your trained network.<br>
+      <b>Next, this is what we have:</b> attention, the mechanism inside each layer. Every piece produces a question (a query), an index card (a key), and content (a value). Each piece compares its query against every key, including pieces to its right, turns the scores into weights that sum to one, and reads a weighted blend of the values.<br>
+      <b>Next, this is what we do:</b> pick a layer and a head, and read the grid. A dark cell means the piece on the left is paying strong attention to the piece on top.<br>
+      <b>Next, this is what this is:</b> how context gets mixed. After two layers of this, the vector sitting at a word no longer means just that word. It means that word, in this sentence.
+    </div>
+    <label>Sentence
+      <select id="attnSentence" style="max-width:100%"></select>
+    </label>
+    <label style="margin-left:10px">Layer
+      <select id="attnLayer"><option value="0">1</option><option value="1">2</option></select>
+    </label>
+    <label style="margin-left:10px">Head
+      <select id="attnHead"><option value="0">1</option><option value="1">2</option></select>
+    </label>
+    <div id="attnOut"><p class="note">Train the model in Step 2 first.</p></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 5: Does this sentence come next?</h2>
+    <div class="beats">
+      <b>This is what we start with:</b> two sentences, in order.<br>
+      <b>Next, this is what we have:</b> the [CLS] vector from your trained model, which was taught to summarize the pair.<br>
+      <b>Next, this is what we do:</b> pick any two sentences and ask. A true continuation from the same little document should score high. A random pairing should score low.<br>
+      <b>Next, this is what this is:</b> the next sentence game, the second half of pre-training, built for tasks where the relationship between two sentences is the answer, like question answering.
+    </div>
+    <label>Sentence A
+      <select id="nspA" style="max-width:100%"></select>
+    </label><br>
+    <label>Sentence B
+      <select id="nspB" style="max-width:100%"></select>
+    </label><br>
+    <button id="askNSP" class="green" style="margin-top:10px" disabled>Ask the model</button>
+    <div class="probbar"><div id="nspBar" style="width:0%"></div></div>
+    <p class="status" id="statusNSP">Train the model in Step 2 first.</p>
+  </div>
+
+  <footer>An honest miniature. Real BERT-base has 12 layers, is 768 numbers wide, holds 110 million parameters, and pre-trained on about 3.3 billion words. This one has 2 layers, is 32 numbers wide, holds about 30,000 parameters, and pre-trained on 48 sentences you can read in Step 3's list. What is kept faithful: WordPiece pieces, the three added embeddings, [CLS] and [SEP], the 15 percent masking with its 80/10/10 split, bidirectional attention in every layer, and both of the paper's training games at once.</footer>
+</div>
+
+<script>
+// BERT Lab core: a tiny but real transformer encoder trained with the
+// paper's two tasks, masked language modeling (MLM) and next sentence
+// prediction (NSP). WordPiece tokenization, token + segment + position
+// embeddings, bidirectional multi-head attention, GELU feed-forward,
+// post-attention layer norm, weight-tied MLM head. Manual backprop,
+// gradient-checked in Node before shipping.
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------------- Corpus: 8 mini-documents of 6 sentences each.
+// Consecutive sentences inside a document are the true NSP pairs.
+const DOCS = [
+  ["the student opens her laptop in the morning", "she reads the paper about neural networks", "the paper explains how layers learn features", "she takes notes in a small notebook", "later she explains the idea to her friend", "her friend asks a good question about the model"],
+  ["the chef washes the rice in a big pot", "he adds water and a little salt", "the pot sits on the stove and begins to boil", "steam rises from the hot rice", "he serves the rice with beans and chicken", "the family eats dinner together at the table"],
+  ["the ocean waves roll onto the sandy beach", "a small boat moves slowly across the water", "the fisherman watches the sky for dark clouds", "the wind grows stronger in the afternoon", "the boat returns safely to the harbor", "the fisherman sells the fish at the market"],
+  ["the gardener plants seeds in the dark soil", "she waters the garden every morning", "small green leaves appear after a week", "the sun helps the young plants grow", "soon the tomatoes turn red and sweet", "she shares the vegetables with her neighbors"],
+  ["the old library stands near the city park", "students read quietly at the long tables", "the librarian helps a boy find a book", "the book tells a story about a brave sailor", "the boy reads the story in one afternoon", "he returns the book the next week"],
+  ["the boy rides his bicycle to school", "the road climbs a small green hill", "he rings the bell at the corner", "his friends wait near the school gate", "they park the bicycles in a long row", "the first lesson begins at nine"],
+  ["snow falls quietly on the winter morning", "the children wear warm coats and gloves", "they build a tall snowman in the yard", "the snowman has a carrot for a nose", "hot soup waits for them inside the house", "the children drink the soup and laugh"],
+  ["the engineer studies the robot on the table", "the robot moves its arm toward the cup", "a camera helps the robot see the cup", "the robot lifts the cup without breaking it", "the team writes down the result of the test", "tomorrow they will teach the robot a new task"]
+];
+const SENTENCES = DOCS.flat();
+
+// ---------------- WordPiece vocabulary, built from the corpus.
+// Special tokens, every corpus word, common continuation pieces, and
+// single characters so new words can still be split into pieces.
+const SPECIALS = ['[PAD]', '[UNK]', '[CLS]', '[SEP]', '[MASK]'];
+function buildVocab() {
+  const words = new Set();
+  for (const s of SENTENCES) for (const w of s.split(' ')) words.add(w);
+  const suffixes = ['ing', 'ed', 'er', 'ly', 'es', 's', 'tion', 'ment', 'ness', 'able', 'est', 'al', 'y'];
+  const vocab = [...SPECIALS];
+  const seen = new Set(vocab);
+  const add = t => { if (!seen.has(t)) { seen.add(t); vocab.push(t); } };
+  for (const w of [...words].sort()) add(w);
+  for (const suf of suffixes) add('##' + suf);
+  for (const w of words) {
+    for (const suf of suffixes) {
+      if (w.length > suf.length + 2 && w.endsWith(suf)) add(w.slice(0, w.length - suf.length));
+    }
+  }
+  for (let c = 97; c <= 122; c++) { add(String.fromCharCode(c)); add('##' + String.fromCharCode(c)); }
+  return { vocab, id: new Map(vocab.map((t, i) => [t, i])) };
+}
+const VOCAB = buildVocab();
+const PAD = 0, UNK = 1, CLS = 2, SEP = 3, MASK = 4;
+
+// Greedy longest-match-first WordPiece for one word (no specials added).
+function tokenizeWord(word) {
+  word = word.toLowerCase().replace(/[^a-z]/g, '');
+  if (!word) return [];
+  if (VOCAB.id.has(word)) return [word];
+  const out = [];
+  let start = 0;
+  while (start < word.length) {
+    let end = word.length, found = null;
+    while (end > start) {
+      const piece = (start === 0 ? '' : '##') + word.slice(start, end);
+      if (VOCAB.id.has(piece)) { found = piece; break; }
+      end--;
+    }
+    if (!found) return ['[UNK]'];
+    out.push(found);
+    start = end;
+  }
+  return out;
+}
+function tokenize(text) {
+  const out = [];
+  for (const w of text.split(/\s+/)) out.push(...tokenizeWord(w));
+  return out;
+}
+// Encode a sentence pair (or single sentence when bText is null) with
+// [CLS] A [SEP] B [SEP], segment ids, padded to maxLen.
+const MAXLEN = 22;
+function encodePair(aText, bText) {
+  const a = tokenize(aText), b = bText ? tokenize(bText) : [];
+  const tokens = ['[CLS]', ...a, '[SEP]', ...b, ...(bText ? ['[SEP]'] : [])];
+  const segs = tokens.map((_, i) => (bText && i > a.length + 1) ? 1 : 0);
+  const ids = tokens.map(t => VOCAB.id.get(t));
+  while (ids.length < MAXLEN) { ids.push(PAD); segs.push(0); tokens.push('[PAD]'); }
+  return { ids: ids.slice(0, MAXLEN), segs: segs.slice(0, MAXLEN), tokens: tokens.slice(0, MAXLEN) };
+}
+
+// ---------------- Tiny transformer.
+function mat(rows, cols, rng, scale) {
+  const a = new Float32Array(rows * cols);
+  const s = scale || Math.sqrt(2 / rows);
+  for (let i = 0; i < a.length; i++) a[i] = (rng() * 2 - 1) * s;
+  return a;
+}
+class Param {
+  constructor(data) {
+    this.data = data;
+    this.grad = new Float32Array(data.length);
+    this.m = new Float32Array(data.length);
+    this.v = new Float32Array(data.length);
+  }
+}
+class TinyBERT {
+  constructor(cfg, rng) {
+    this.cfg = Object.assign({ D: 32, H: 2, F: 64, L: 2, V: VOCAB.vocab.length, maxLen: MAXLEN }, cfg);
+    const { D, F, L, V, maxLen } = this.cfg;
+    this.params = [];
+    const P = (data) => { const p = new Param(data); this.params.push(p); return p; };
+    this.tokEmb = P(mat(V, D, rng, 0.5));
+    this.posEmb = P(mat(maxLen, D, rng, 0.5));
+    this.segEmb = P(mat(2, D, rng, 0.5));
+    this.embLN = { g: P(new Float32Array(D).fill(1)), b: P(new Float32Array(D)) };
+    this.layers = [];
+    for (let l = 0; l < L; l++) {
+      this.layers.push({
+        Wq: P(mat(D, D, rng)), Wk: P(mat(D, D, rng)), Wv: P(mat(D, D, rng)), Wo: P(mat(D, D, rng)),
+        bq: P(new Float32Array(D)), bk: P(new Float32Array(D)), bv: P(new Float32Array(D)), bo: P(new Float32Array(D)),
+        ln1: { g: P(new Float32Array(D).fill(1)), b: P(new Float32Array(D)) },
+        W1: P(mat(D, F, rng)), b1: P(new Float32Array(F)),
+        W2: P(mat(F, D, rng)), b2: P(new Float32Array(D)),
+        ln2: { g: P(new Float32Array(D).fill(1)), b: P(new Float32Array(D)) }
+      });
+    }
+    this.mlmBias = P(new Float32Array(V));
+    this.nspW = P(mat(D, 2, rng));
+    this.nspB = P(new Float32Array(2));
+    this.adamT = 0;
+  }
+  // x: [len x D] as array of Float32Array rows. Linear with W [in x out] stored flat row-major by input.
+  lin(rows, W, b) {
+    const inD = rows[0].length;
+    const outD = b.data.length;
+    const Wd = W.data;
+    return rows.map(r => {
+      const o = new Float32Array(outD);
+      for (let j = 0; j < outD; j++) {
+        let s = b.data[j];
+        for (let i = 0; i < inD; i++) s += r[i] * Wd[i * outD + j];
+        o[j] = s;
+      }
+      return o;
+    });
+  }
+  linBackward(dOut, rows, W) {
+    const inD = rows[0].length, outD = dOut[0].length;
+    const Wd = W.data;
+    for (let t = 0; t < rows.length; t++) {
+      for (let i = 0; i < inD; i++) {
+        for (let j = 0; j < outD; j++) W.grad[i * outD + j] += rows[t][i] * dOut[t][j];
+      }
+      for (let j = 0; j < outD; j++) { /* bias grad added by caller via this._db */ }
+    }
+    const dx = rows.map(() => new Float32Array(inD));
+    for (let t = 0; t < rows.length; t++) {
+      for (let j = 0; j < outD; j++) {
+        for (let i = 0; i < inD; i++) dx[t][i] += dOut[t][j] * Wd[i * outD + j];
+      }
+    }
+    return dx;
+  }
+  addBiasGrad(param, dOut) {
+    for (let t = 0; t < dOut.length; t++) for (let j = 0; j < dOut[t].length; j++) param.grad[j] += dOut[t][j];
+  }
+  lnForward(rows, ln) {
+    const D = rows[0].length;
+    const stats = [], out = [];
+    for (const r of rows) {
+      let mean = 0; for (const v of r) mean += v / D;
+      let varr = 0; for (const v of r) varr += (v - mean) * (v - mean) / D;
+      const sd = Math.sqrt(varr + 1e-5);
+      const norm = new Float32Array(D), o = new Float32Array(D);
+      for (let i = 0; i < D; i++) { norm[i] = (r[i] - mean) / sd; o[i] = norm[i] * ln.g.data[i] + ln.b.data[i]; }
+      stats.push({ mean, sd, norm });
+      out.push(o);
+    }
+    return { out, stats };
+  }
+  lnBackward(dOut, rows, ln, stats) {
+    const D = rows[0].length;
+    const dx = [];
+    for (let t = 0; t < rows.length; t++) {
+      const { mean, sd, norm } = stats[t];
+      const dNorm = new Float32Array(D);
+      for (let i = 0; i < D; i++) {
+        ln.g.grad[i] += dOut[t][i] * norm[i];
+        ln.b.grad[i] += dOut[t][i];
+        dNorm[i] = dOut[t][i] * ln.g.data[i];
+      }
+      let sumDN = 0, sumDNx = 0;
+      for (let i = 0; i < D; i++) { sumDN += dNorm[i]; sumDNx += dNorm[i] * norm[i]; }
+      const row = new Float32Array(D);
+      for (let i = 0; i < D; i++) row[i] = (dNorm[i] - sumDN / D - norm[i] * sumDNx / D) / sd;
+      dx.push(row);
+    }
+    return dx;
+  }
+  gelu(x) {
+    const c = Math.sqrt(2 / Math.PI);
+    return 0.5 * x * (1 + Math.tanh(c * (x + 0.044715 * x * x * x)));
+  }
+  geluDeriv(x) {
+    const c = Math.sqrt(2 / Math.PI), a = 0.044715;
+    const u = c * (x + a * x * x * x);
+    const th = Math.tanh(u);
+    return 0.5 * (1 + th) + 0.5 * x * (1 - th * th) * c * (1 + 3 * a * x * x);
+  }
+  forward(ids, segs) {
+    const { D, H } = this.cfg;
+    const len = ids.length;
+    const Dh = D / H;
+    const cache = { len, layerCaches: [] };
+    // embeddings
+    let rows = [];
+    for (let t = 0; t < len; t++) {
+      const r = new Float32Array(D);
+      for (let i = 0; i < D; i++) r[i] = this.tokEmb.data[ids[t] * D + i] + this.posEmb.data[t * D + i] + this.segEmb.data[segs[t] * D + i];
+      rows.push(r);
+    }
+    const embLN = this.lnForward(rows, this.embLN);
+    cache.embPre = rows;
+    rows = embLN.out;
+    cache.embLNStats = embLN.stats;
+    cache.embPre2 = [];
+    for (let t = 0; t < len; t++) {
+      const r = new Float32Array(D);
+      for (let i = 0; i < D; i++) r[i] = this.tokEmb.data[ids[t] * D + i] + this.posEmb.data[t * D + i] + this.segEmb.data[segs[t] * D + i];
+      cache.embPre2.push(r);
+    }
+    for (const layer of this.layers) {
+      const lc = {};
+      const Q = this.lin(rows, layer.Wq, layer.bq);
+      const K = this.lin(rows, layer.Wk, layer.bk);
+      const Vv = this.lin(rows, layer.Wv, layer.bv);
+      // attention per head
+      const attnOut = rows.map(() => new Float32Array(D));
+      lc.heads = [];
+      for (let h = 0; h < H; h++) {
+        const off = h * Dh;
+        const S = [], A = [];
+        for (let i = 0; i < len; i++) {
+          const srow = new Float32Array(len);
+          let mx = -Infinity;
+          for (let j = 0; j < len; j++) {
+            let s = 0;
+            for (let d = 0; d < Dh; d++) s += Q[i][off + d] * K[j][off + d];
+            s = s / Math.sqrt(Dh);
+            if (ids[j] === PAD) s = -1e9;
+            srow[j] = s; if (s > mx) mx = s;
+          }
+          let sum = 0;
+          const arow = new Float32Array(len);
+          for (let j = 0; j < len; j++) { arow[j] = Math.exp(srow[j] - mx); sum += arow[j]; }
+          for (let j = 0; j < len; j++) arow[j] /= sum;
+          S.push(srow); A.push(arow);
+        }
+        for (let i = 0; i < len; i++) {
+          for (let d = 0; d < Dh; d++) {
+            let s = 0;
+            for (let j = 0; j < len; j++) s += A[i][j] * Vv[j][off + d];
+            attnOut[i][off + d] = s;
+          }
+        }
+        lc.heads.push({ A });
+      }
+      const attnProj = this.lin(attnOut, layer.Wo, layer.bo);
+      const res1 = rows.map((r, t) => { const o = new Float32Array(D); for (let i = 0; i < D; i++) o[i] = r[i] + attnProj[t][i]; return o; });
+      const ln1 = this.lnForward(res1, layer.ln1);
+      const ffIn = ln1.out;
+      const hidden = this.lin(ffIn, layer.W1, layer.b1);
+      const hiddenAct = hidden.map(r => r.map(v => this.gelu(v)));
+      const ffOut = this.lin(hiddenAct, layer.W2, layer.b2);
+      const res2 = ffIn.map((r, t) => { const o = new Float32Array(D); for (let i = 0; i < D; i++) o[i] = r[i] + ffOut[t][i]; return o; });
+      const ln2 = this.lnForward(res2, layer.ln2);
+      lc.Q = Q; lc.K = K; lc.Vv = Vv; lc.attnOut = attnOut; lc.inRows = rows;
+      lc.ln1Stats = ln1.stats; lc.res1 = res1; lc.ffIn = ffIn;
+      lc.hidden = hidden; lc.hiddenAct = hiddenAct; lc.ln2Stats = ln2.stats; lc.res2 = res2;
+      rows = ln2.out;
+      cache.layerCaches.push(lc);
+    }
+    cache.final = rows;
+    this.cache = cache;
+    return rows;
+  }
+  // Loss + backward. mlmTargets: array len, -1 = ignore, else true token id.
+  // nspTarget: 0/1 or -1 to skip. Returns {loss, mlmAcc, nspAcc, mlmCount}.
+  lossAndBackward(ids, segs, mlmTargets, nspTarget) {
+    const { D, H, V } = this.cfg;
+    const Dh = D / H;
+    const rows = this.forward(ids, segs);
+    const cache = this.cache;
+    const len = ids.length;
+    const dRows = rows.map(() => new Float32Array(D));
+    let loss = 0, mlmCorrect = 0, mlmCount = 0, nspCorrect = -1;
+    for (let t = 0; t < len; t++) if (mlmTargets[t] >= 0) mlmCount++;
+    const mlmScale = mlmCount ? 1 / mlmCount : 0;
+    // MLM head (tied embeddings)
+    for (let t = 0; t < len; t++) {
+      if (mlmTargets[t] < 0) continue;
+      const logits = new Float32Array(V);
+      let mx = -Infinity;
+      for (let v = 0; v < V; v++) {
+        let s = this.mlmBias.data[v];
+        for (let i = 0; i < D; i++) s += rows[t][i] * this.tokEmb.data[v * D + i];
+        logits[v] = s; if (s > mx) mx = s;
+      }
+      let sum = 0;
+      const probs = new Float32Array(V);
+      for (let v = 0; v < V; v++) { probs[v] = Math.exp(logits[v] - mx); sum += probs[v]; }
+      for (let v = 0; v < V; v++) probs[v] /= sum;
+      loss += -Math.log(probs[mlmTargets[t]] + 1e-12);
+      let best = 0;
+      for (let v = 0; v < V; v++) if (probs[v] > probs[best]) best = v;
+      if (best === mlmTargets[t]) mlmCorrect++;
+      for (let v = 0; v < V; v++) {
+        const g = (probs[v] - (v === mlmTargets[t] ? 1 : 0)) * mlmScale;
+        this.mlmBias.grad[v] += g;
+        for (let i = 0; i < D; i++) {
+          this.tokEmb.grad[v * D + i] += g * rows[t][i];
+          dRows[t][i] += g * this.tokEmb.data[v * D + i];
+        }
+      }
+    }
+    if (mlmCount) loss = loss / mlmCount;
+    // NSP head on [CLS] row
+    if (nspTarget >= 0) {
+      const cls = rows[0];
+      const logits = [0, 1].map(j => {
+        let s = this.nspB.data[j];
+        for (let i = 0; i < D; i++) s += cls[i] * this.nspW.data[i * 2 + j];
+        return s;
+      });
+      const mx = Math.max(...logits);
+      const ex = logits.map(v => Math.exp(v - mx));
+      const probs = ex.map(v => v / (ex[0] + ex[1]));
+      loss += -Math.log(probs[nspTarget] + 1e-12);
+      nspCorrect = (probs[1] > probs[0] ? 1 : 0) === nspTarget ? 1 : 0;
+      for (let j = 0; j < 2; j++) {
+        const g = probs[j] - (j === nspTarget ? 1 : 0);
+        this.nspB.grad[j] += g;
+        for (let i = 0; i < D; i++) {
+          this.nspW.grad[i * 2 + j] += g * cls[i];
+          dRows[0][i] += g * this.nspW.data[i * 2 + j];
+        }
+      }
+    }
+    // ---- backward through layers (reverse) ----
+    let dX = dRows;
+    for (let li = this.layers.length - 1; li >= 0; li--) {
+      const layer = this.layers[li];
+      const lc = cache.layerCaches[li];
+      // ln2 backward
+      let dRes2 = this.lnBackward(dX, lc.res2, layer.ln2, lc.ln2Stats);
+      // res2 = ffIn + ffOut
+      let dFFIn = dRes2.map(r => Float32Array.from(r));
+      const dFFOut = dRes2;
+      // ffOut = lin(hiddenAct, W2, b2)
+      this.addBiasGrad(layer.b2, dFFOut);
+      const dHiddenAct = this.linBackward(dFFOut, lc.hiddenAct, layer.W2);
+      const dHidden = dHiddenAct.map((r, t) => r.map((v, i) => v * this.geluDeriv(lc.hidden[t][i])));
+      this.addBiasGrad(layer.b1, dHidden);
+      const dFFInFromFF = this.linBackward(dHidden, lc.ffIn, layer.W1);
+      for (let t = 0; t < len; t++) for (let i = 0; i < D; i++) dFFIn[t][i] += dFFInFromFF[t][i];
+      // ln1 backward
+      const dRes1 = this.lnBackward(dFFIn, lc.res1, layer.ln1, lc.ln1Stats);
+      // res1 = inRows + attnProj
+      let dIn = dRes1.map(r => Float32Array.from(r));
+      const dAttnProj = dRes1;
+      this.addBiasGrad(layer.bo, dAttnProj);
+      const dAttnOut = this.linBackward(dAttnProj, lc.attnOut, layer.Wo);
+      // attention backward per head
+      const dQ = lc.Q.map(() => new Float32Array(D));
+      const dK = lc.K.map(() => new Float32Array(D));
+      const dV = lc.Vv.map(() => new Float32Array(D));
+      for (let h = 0; h < H; h++) {
+        const off = h * Dh;
+        const A = lc.heads[h].A;
+        const dA = [], dS = [];
+        for (let i = 0; i < len; i++) {
+          const dArow = new Float32Array(len);
+          for (let j = 0; j < len; j++) {
+            let s = 0;
+            for (let d = 0; d < Dh; d++) s += dAttnOut[i][off + d] * lc.Vv[j][off + d];
+            dArow[j] = s;
+          }
+          dA.push(dArow);
+        }
+        for (let i = 0; i < len; i++) {
+          let dot = 0;
+          for (let j = 0; j < len; j++) dot += dA[i][j] * A[i][j];
+          const dSrow = new Float32Array(len);
+          for (let j = 0; j < len; j++) dSrow[j] = A[i][j] * (dA[i][j] - dot) / Math.sqrt(Dh);
+          dS.push(dSrow);
+        }
+        for (let i = 0; i < len; i++) {
+          for (let j = 0; j < len; j++) {
+            for (let d = 0; d < Dh; d++) {
+              dQ[i][off + d] += dS[i][j] * lc.K[j][off + d];
+              dK[j][off + d] += dS[i][j] * lc.Q[i][off + d];
+              dV[j][off + d] += A[i][j] * dAttnOut[i][off + d];
+            }
+          }
+        }
+      }
+      this.addBiasGrad(layer.bq, dQ);
+      this.addBiasGrad(layer.bk, dK);
+      this.addBiasGrad(layer.bv, dV);
+      const dInQ = this.linBackward(dQ, lc.inRows, layer.Wq);
+      const dInK = this.linBackward(dK, lc.inRows, layer.Wk);
+      const dInV = this.linBackward(dV, lc.inRows, layer.Wv);
+      for (let t = 0; t < len; t++) for (let i = 0; i < D; i++) dIn[t][i] += dInQ[t][i] + dInK[t][i] + dInV[t][i];
+      dX = dIn;
+    }
+    // embedding LN backward
+    const dEmbPre = this.lnBackward(dX, cache.embPre2, this.embLN, cache.embLNStats);
+    for (let t = 0; t < len; t++) {
+      for (let i = 0; i < D; i++) {
+        this.tokEmb.grad[ids[t] * D + i] += dEmbPre[t][i];
+        this.posEmb.grad[t * D + i] += dEmbPre[t][i];
+        this.segEmb.grad[segs[t] * D + i] += dEmbPre[t][i];
+      }
+    }
+    return { loss, mlmAcc: mlmCount ? mlmCorrect / mlmCount : 0, mlmCount, nspCorrect };
+  }
+  zeroGrads() { for (const p of this.params) p.grad.fill(0); }
+  step(lr) {
+    this.adamT++;
+    const b1 = 0.9, b2 = 0.999, eps = 1e-8;
+    const bc1 = 1 - Math.pow(b1, this.adamT), bc2 = 1 - Math.pow(b2, this.adamT);
+    for (const p of this.params) {
+      for (let i = 0; i < p.data.length; i++) {
+        p.m[i] = b1 * p.m[i] + (1 - b1) * p.grad[i];
+        p.v[i] = b2 * p.v[i] + (1 - b2) * p.grad[i] * p.grad[i];
+        p.data[i] -= lr * (p.m[i] / bc1) / (Math.sqrt(p.v[i] / bc2) + eps);
+      }
+    }
+  }
+  // Inference helpers -------------------------------------------------
+  predictMasked(ids, segs) {
+    const rows = this.forward(ids, segs);
+    const { D, V } = this.cfg;
+    const out = [];
+    for (let t = 0; t < ids.length; t++) {
+      if (ids[t] !== MASK) { out.push(null); continue; }
+      const logits = new Float32Array(V);
+      let mx = -Infinity;
+      for (let v = 0; v < V; v++) {
+        let s = this.mlmBias.data[v];
+        for (let i = 0; i < D; i++) s += rows[t][i] * this.tokEmb.data[v * D + i];
+        logits[v] = s; if (s > mx) mx = s;
+      }
+      let sum = 0;
+      const probs = new Float32Array(V);
+      for (let v = 0; v < V; v++) { probs[v] = Math.exp(logits[v] - mx); sum += probs[v]; }
+      for (let v = 0; v < V; v++) probs[v] /= sum;
+      const top = [...probs.keys()].sort((a, b) => probs[b] - probs[a]).slice(0, 5)
+        .map(v => ({ token: VOCAB.vocab[v], prob: probs[v] }));
+      out.push(top);
+    }
+    return out;
+  }
+  predictNSP(ids, segs) {
+    const rows = this.forward(ids, segs);
+    const { D } = this.cfg;
+    const cls = rows[0];
+    const logits = [0, 1].map(j => {
+      let s = this.nspB.data[j];
+      for (let i = 0; i < D; i++) s += cls[i] * this.nspW.data[i * 2 + j];
+      return s;
+    });
+    const mx = Math.max(...logits);
+    const e0 = Math.exp(logits[0] - mx), e1 = Math.exp(logits[1] - mx);
+    return e1 / (e0 + e1);
+  }
+  attentionMaps(ids, segs) {
+    this.forward(ids, segs);
+    return this.cache.layerCaches.map(lc => lc.heads.map(h => h.A));
+  }
+}
+
+// ---------------- Training example builders.
+// MLM masking with the paper's 80/10/10 rule.
+function maskTokens(ids, rng) {
+  const input = [...ids], targets = new Array(ids.length).fill(-1);
+  for (let t = 0; t < ids.length; t++) {
+    if (ids[t] === PAD || ids[t] === CLS || ids[t] === SEP) continue;
+    if (rng() < 0.15) {
+      targets[t] = ids[t];
+      const r = rng();
+      if (r < 0.8) input[t] = MASK;
+      else if (r < 0.9) input[t] = 5 + Math.floor(rng() * (VOCAB.vocab.length - 5));
+      // else leave unchanged
+    }
+  }
+  // guarantee at least one masked token per example when possible
+  if (!targets.some(v => v >= 0)) {
+    const cand = ids.map((v, i) => i).filter(i => ids[i] !== PAD && ids[i] !== CLS && ids[i] !== SEP);
+    if (cand.length) {
+      const t = cand[Math.floor(rng() * cand.length)];
+      targets[t] = ids[t]; input[t] = MASK;
+    }
+  }
+  return { input, targets };
+}
+function buildExamples(rng) {
+  const ex = [];
+  // MLM-only: single sentences
+  for (const s of SENTENCES) {
+    const { ids, segs } = encodePair(s, null);
+    const { input, targets } = maskTokens(ids, rng);
+    ex.push({ ids: input, segs, targets, nsp: -1 });
+  }
+  // NSP + MLM: true next pairs and random pairs
+  const pairs = [];
+  for (const doc of DOCS) for (let i = 0; i < doc.length - 1; i++) pairs.push([doc[i], doc[i + 1], 1]);
+  const nTrue = pairs.length;
+  for (let k = 0; k < nTrue; k++) {
+    const a = SENTENCES[Math.floor(rng() * SENTENCES.length)];
+    let b = SENTENCES[Math.floor(rng() * SENTENCES.length)];
+    if (b === a) b = SENTENCES[(SENTENCES.indexOf(b) + 3) % SENTENCES.length];
+    pairs.push([a, b, 0]);
+  }
+  for (const [a, b, y] of pairs) {
+    const { ids, segs } = encodePair(a, b);
+    const { input, targets } = maskTokens(ids, rng);
+    ex.push({ ids: input, segs, targets, nsp: y });
+  }
+  return ex;
+}
+
+if (typeof module !== 'undefined') {
+  module.exports = { mulberry32, DOCS, SENTENCES, VOCAB, PAD, UNK, CLS, SEP, MASK, tokenizeWord, tokenize, encodePair, TinyBERT, maskTokens, buildExamples, MAXLEN };
+}
+
+</script>
+<script>
+const tick = () => new Promise(r => setTimeout(r, 0));
+let model = null;
+
+// ---------- Step 1: tokenizer ----------
+function renderTokens() {
+  const a = document.getElementById('tokA').value;
+  const b = document.getElementById('tokB').value.trim();
+  const enc = encodePair(a, b || null);
+  const out = document.getElementById('tokOut');
+  out.innerHTML = '';
+  let realCount = 0;
+  enc.tokens.forEach((tok, i) => {
+    if (tok === '[PAD]') return;
+    realCount++;
+    const d = document.createElement('div');
+    const special = tok.startsWith('[');
+    d.className = 'tok' + (special ? ' special' : (enc.segs[i] === 1 ? ' segB' : ' segA'));
+    d.innerHTML = tok + '<small>id ' + enc.ids[i] + (special ? '' : ', sentence ' + (enc.segs[i] === 0 ? 'A' : 'B')) + '</small>';
+    out.appendChild(d);
+  });
+  const pieces = tokenize(a).length + (b ? tokenize(b).length : 0);
+  document.getElementById('tokNote').textContent =
+    'Your text became ' + pieces + ' pieces (plus the special markers). Blue pieces sit in sentence A, orange in sentence B. ' +
+    'A piece starting with ## glues onto the piece before it, so learn + ##ing is one word read as two pieces.';
+}
+document.getElementById('tokA').addEventListener('input', renderTokens);
+document.getElementById('tokB').addEventListener('input', renderTokens);
+renderTokens();
+
+// ---------- sentence selects ----------
+function fillSentences(sel, idx) {
+  SENTENCES.forEach((s, i) => {
+    const o = document.createElement('option');
+    o.value = i; o.textContent = (i + 1) + '. ' + s;
+    sel.appendChild(o);
+  });
+  sel.value = idx;
+}
+fillSentences(document.getElementById('maskSentence'), 0);
+fillSentences(document.getElementById('attnSentence'), 24);
+fillSentences(document.getElementById('nspA'), 6);
+fillSentences(document.getElementById('nspB'), 7);
+
+// ---------- Step 2: training ----------
+function drawChart(mlmHist, nspHist) {
+  const canvas = document.getElementById('chart');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = '#dde3ea'; ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
+  ctx.fillStyle = '#5a6a7d'; ctx.font = '11px sans-serif';
+  ctx.fillText('masked word accuracy (blue) and next sentence accuracy (green), percent', 8, 14);
+  const line = (hist, color) => {
+    if (hist.length < 2) return;
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+    hist.forEach((v, i) => {
+      const x = (i / (hist.length - 1)) * (W - 16) + 8;
+      const y = H - 8 - (v / 100) * (H - 30);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke(); ctx.lineWidth = 1;
+  };
+  // chance line for NSP at 50
+  const y50 = H - 8 - 0.5 * (H - 30);
+  ctx.strokeStyle = '#c0392b'; ctx.setLineDash([5, 4]);
+  ctx.beginPath(); ctx.moveTo(0, y50); ctx.lineTo(W, y50); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#c0392b'; ctx.fillText('coin flip = 50%', 8, y50 - 4);
+  line(mlmHist, '#2563eb');
+  line(nspHist, '#0e7a3d');
+}
+document.getElementById('train').onclick = async (ev) => {
+  const btn = ev.target;
+  btn.disabled = true;
+  const epochs = parseInt(document.getElementById('epochs').value, 10);
+  const status = document.getElementById('statusTrain');
+  const rng = mulberry32(Date.now() % 100000);
+  model = new TinyBERT({}, rng);
+  const mlmHist = [], nspHist = [];
+  for (let e = 1; e <= epochs; e++) {
+    const ex = buildExamples(rng);
+    for (let i = ex.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = ex[i]; ex[i] = ex[j]; ex[j] = t; }
+    let mlmC = 0, mlmN = 0, nspC = 0, nspN = 0;
+    for (let s = 0; s < ex.length; s += 8) {
+      model.zeroGrads();
+      for (const item of ex.slice(s, s + 8)) {
+        const r = model.lossAndBackward(item.ids, item.segs, item.targets, item.nsp);
+        mlmC += r.mlmAcc * r.mlmCount; mlmN += r.mlmCount;
+        if (r.nspCorrect >= 0) { nspC += r.nspCorrect; nspN++; }
+      }
+      model.step(0.005);
+      if (s % 64 === 0) await tick();
+    }
+    const mlmAcc = 100 * mlmC / mlmN, nspAcc = 100 * nspC / nspN;
+    mlmHist.push(mlmAcc); nspHist.push(nspAcc);
+    status.innerHTML = 'Epoch ' + e + ' of ' + epochs + ': masked word accuracy <span class="acc">' + mlmAcc.toFixed(1) + '%</span> (luck is 0.3%), next sentence accuracy <span class="acc">' + nspAcc.toFixed(1) + '%</span> (luck is 50%)';
+    drawChart(mlmHist, nspHist);
+    await tick();
+  }
+  status.innerHTML += '<br>Trained. Steps 3, 4 and 5 are open.';
+  document.getElementById('askNSP').disabled = false;
+  document.getElementById('statusNSP').textContent = 'Pick two sentences and ask.';
+  renderMask();
+  renderAttn();
+  btn.disabled = false;
+};
+
+// ---------- Step 3: mask predictor ----------
+let maskPos = -1;
+function renderMask() {
+  const s = SENTENCES[parseInt(document.getElementById('maskSentence').value, 10)];
+  const enc = encodePair(s, null);
+  const box = document.getElementById('maskToks');
+  box.innerHTML = '';
+  enc.tokens.forEach((tok, i) => {
+    if (tok === '[PAD]') return;
+    const d = document.createElement('div');
+    const special = tok.startsWith('[');
+    d.className = 'tok' + (special ? ' special' : ' clickable') + (i === maskPos ? ' masked' : '');
+    d.textContent = i === maskPos ? '[MASK]' : tok;
+    if (!special) d.onclick = () => { maskPos = i; runMask(enc, s); };
+    box.appendChild(d);
+  });
+  if (!model) return;
+  if (maskPos < 0) document.getElementById('predOut').innerHTML = '<p class="note">Click any word above to hide it and see the model guess.</p>';
+}
+function runMask(enc, sentence) {
+  renderMaskChipsOnly(enc);
+  const ids = [...enc.ids];
+  const trueTok = enc.tokens[maskPos];
+  ids[maskPos] = MASK;
+  const preds = model.predictMasked(ids, enc.segs)[maskPos];
+  const out = document.getElementById('predOut');
+  let html = '<p class="note">The hidden word was <b>' + trueTok + '</b>. The model\'s five best guesses:</p>';
+  preds.forEach((p, i) => {
+    const w = Math.max(2, Math.round(p.prob * 260));
+    const hit = p.token === trueTok ? ' (the true word)' : '';
+    html += '<div class="pred"><span class="predbar" style="width:' + w + 'px"></span>' + (i + 1) + '. <b>' + p.token + '</b> ' + (p.prob * 100).toFixed(1) + '%' + hit + '</div>';
+  });
+  out.innerHTML = html;
+}
+function renderMaskChipsOnly(enc) {
+  const box = document.getElementById('maskToks');
+  box.innerHTML = '';
+  enc.tokens.forEach((tok, i) => {
+    if (tok === '[PAD]') return;
+    const d = document.createElement('div');
+    const special = tok.startsWith('[');
+    d.className = 'tok' + (special ? ' special' : ' clickable') + (i === maskPos ? ' masked' : '');
+    d.textContent = i === maskPos ? '[MASK]' : tok;
+    if (!special) d.onclick = () => { maskPos = i; runMask(enc, null); };
+    box.appendChild(d);
+  });
+}
+document.getElementById('maskSentence').addEventListener('change', () => { maskPos = -1; renderMask(); });
+renderMask();
+
+// ---------- Step 4: attention ----------
+function renderAttn() {
+  const out = document.getElementById('attnOut');
+  if (!model) { out.innerHTML = '<p class="note">Train the model in Step 2 first.</p>'; return; }
+  const s = SENTENCES[parseInt(document.getElementById('attnSentence').value, 10)];
+  const enc = encodePair(s, null);
+  const layer = parseInt(document.getElementById('attnLayer').value, 10);
+  const head = parseInt(document.getElementById('attnHead').value, 10);
+  const maps = model.attentionMaps(enc.ids, enc.segs);
+  const A = maps[layer][head];
+  const toks = enc.tokens.filter(t => t !== '[PAD]');
+  let html = '<table class="heat"><tr><th></th>';
+  toks.forEach(t => { html += '<th>' + t + '</th>'; });
+  html += '</tr>';
+  toks.forEach((t, i) => {
+    html += '<tr><th>' + t + '</th>';
+    toks.forEach((_, j) => {
+      const v = A[i][j];
+      const bg = 'rgba(37,99,235,' + Math.min(1, v * 1.6).toFixed(2) + ')';
+      const fg = v > 0.45 ? '#fff' : '#5a6a7d';
+      html += '<td style="background:' + bg + ';color:' + fg + '">' + Math.round(v * 100) + '</td>';
+    });
+    html += '</tr>';
+  });
+  html += '</table><p class="note">Layer ' + (layer + 1) + ', head ' + (head + 1) + '. Numbers are percentages. Every row sums to 100: each piece hands out exactly one unit of attention, and it may spend it on pieces to its right as freely as on pieces to its left.</p>';
+  out.innerHTML = html;
+}
+document.getElementById('attnSentence').addEventListener('change', renderAttn);
+document.getElementById('attnLayer').addEventListener('change', renderAttn);
+document.getElementById('attnHead').addEventListener('change', renderAttn);
+
+// ---------- Step 5: NSP ----------
+document.getElementById('askNSP').onclick = () => {
+  const a = SENTENCES[parseInt(document.getElementById('nspA').value, 10)];
+  const b = SENTENCES[parseInt(document.getElementById('nspB').value, 10)];
+  const enc = encodePair(a, b);
+  const p = model.predictNSP(enc.ids, enc.segs);
+  document.getElementById('nspBar').style.width = Math.round(p * 100) + '%';
+  document.getElementById('statusNSP').innerHTML =
+    'The model says there is a <span class="acc">' + (p * 100).toFixed(1) + '%</span> chance that sentence B follows sentence A. ' +
+    (p > 0.5 ? 'It leans: yes, this is a real continuation.' : 'It leans: no, these two do not belong together.');
+};
+</script>
+</body>
+</html>

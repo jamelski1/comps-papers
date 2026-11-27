@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BERT Lab: Devlin et al. 2018, in your browser</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 0; background: #f6f7f9; color: #1c2430; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1 { font-size: 29px; margin: 0 0 6px; }
+  h2 { font-size: 21px; margin: 0 0 8px; }
+  .sub { color: #5a6a7d; font-size: 16px; margin: 0 0 20px; line-height: 1.55; }
+  .card { background: #fff; border: 1px solid #dde3ea; border-radius: 10px; padding: 20px 22px; margin-bottom: 18px; }
+  .beats { background: #f0f4fa; border-radius: 8px; padding: 12px 16px; font-size: 15px; line-height: 1.65; margin-bottom: 14px; }
+  .beats b { color: #2563eb; }
+  button { background: #2563eb; color: #fff; border: none; border-radius: 7px; padding: 10px 18px; font-size: 15px; cursor: pointer; }
+  button:hover:not(:disabled) { background: #1d4fc4; }
+  button:disabled { background: #a9bcd8; cursor: default; }
+  button.green { background: #0e7a3d; }
+  button.green:hover:not(:disabled) { background: #0b6131; }
+  button.green:disabled { background: #9dbfab; }
+  select, input[type=text] { font-size: 15px; padding: 8px 10px; border: 1px solid #c4cedb; border-radius: 6px; }
+  input[type=text] { width: 100%; box-sizing: border-box; margin: 4px 0 8px; }
+  .status { font-size: 15px; margin-top: 10px; min-height: 22px; line-height: 1.5; }
+  .acc { font-weight: 700; color: #0e7a3d; }
+  canvas.chart { width: 100%; max-width: 560px; height: 150px; display: block; margin-top: 10px; }
+  .toks { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .tok { border: 1px solid #c4cedb; border-radius: 7px; padding: 5px 9px; font-size: 14px; background: #fff; text-align: center; line-height: 1.3; }
+  .tok small { display: block; color: #8494a9; font-size: 11px; }
+  .tok.special { background: #fdf0d5; border-color: #e3c878; }
+  .tok.segB { background: #fdeee2; border-color: #e8b98a; }
+  .tok.segA { background: #e9f1fe; border-color: #a9c3ee; }
+  .tok.clickable { cursor: pointer; }
+  .tok.clickable:hover { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,.25); }
+  .tok.masked { background: #2563eb; color: #fff; border-color: #2563eb; }
+  .pred { margin: 6px 0; font-size: 15px; }
+  .predbar { display: inline-block; height: 12px; background: #0e7a3d; border-radius: 3px; vertical-align: middle; margin-right: 8px; }
+  .heat { border-collapse: collapse; margin-top: 10px; }
+  .heat td, .heat th { width: 34px; height: 34px; text-align: center; font-size: 10.5px; padding: 0; }
+  .heat th { color: #5a6a7d; font-weight: 600; padding: 2px; word-break: break-all; }
+  .probbar { height: 20px; background: #eef1f5; border-radius: 5px; overflow: hidden; margin: 8px 0; max-width: 460px; }
+  .probbar div { height: 100%; background: #0e7a3d; }
+  .note { font-size: 14px; color: #5a6a7d; line-height: 1.6; }
+  footer { color: #8494a9; font-size: 13px; line-height: 1.65; margin-top: 8px; }
+  label { font-size: 15px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>BERT Lab</h1>
+  <p class="sub">Paper #2 on the comps list: Devlin et al. (2018), BERT. The idea that changed the field: train one network by playing two games on raw text, guessing hidden words and guessing whether one sentence follows another, and the network that gets good at those games understands language well enough to be fine-tuned for almost anything. This page trains a real, tiny BERT in your browser, on 48 small sentences, so you can play with every piece of it.</p>
+
+  <div class="card">
+    <h2>Step 1: The tokenizer, how BERT reads</h2>
+    <div class="beats">
+      <b>This is what we start with:</b> plain sentences, typed by a person.<br>
+      <b>Next, this is what we have:</b> a WordPiece vocabulary. BERT does not read words, it reads pieces. Common words are one piece. Rare words are split into smaller pieces it knows, marked with ##, so almost nothing is truly unknown.<br>
+      <b>Next, this is what we do:</b> type below and watch your text get chopped. Every input also gets a [CLS] piece at the front, whose final vector will speak for the whole sentence, and [SEP] pieces marking where sentences end. Try the word learning, or a made-up word like unbreakable, and watch it split.<br>
+      <b>Next, this is what this is:</b> each piece becomes three vectors added together, one for the piece itself, one for its position, and one for which sentence it sits in. That sum is what enters the network.
+    </div>
+    <label>Sentence A</label>
+    <input type="text" id="tokA" value="the student is learning how neural networks learn">
+    <label>Sentence B (optional, makes it a pair)</label>
+    <input type="text" id="tokB" value="">
+    <div class="toks" id="tokOut"></div>
+    <p class="note" id="tokNote"></p>
+  </div>
+
+  <div class="card">
+    <h2>Step 2: Train the tiny BERT</h2>
+    <div class="beats">
+      <b>This is what we start with:</b> 48 short sentences arranged as 8 little documents, and a transformer with 2 layers, 2 attention heads, and about 30,000 numbers to learn. It knows nothing.<br>
+      <b>Next, this is what we have:</b> the paper's two training games. In the masked word game, about 15 percent of the pieces are hidden, most replaced by [MASK], some swapped for a random piece, some left alone, and the network must name the originals using both sides of the sentence, left and right. In the next sentence game, the [CLS] vector must say whether sentence B truly follows sentence A.<br>
+      <b>Next, this is what we do:</b> press train and watch both scores climb from chance. Guessing a hidden piece by luck scores about 0.3 percent. Guessing next sentence by luck scores 50 percent.<br>
+      <b>Next, this is what this is:</b> pre-training. No human labels anything. The sentences supervise themselves, and the price of getting good at these games is learning grammar, facts, and word meaning along the way.
+    </div>
+    <label>Epochs
+      <select id="epochs"><option>40</option><option selected>100</option><option>160</option></select>
+    </label>
+    <button id="train" style="margin-left:12px">Train BERT</button>
+    <p class="status" id="statusTrain">Not trained yet. The tokenizer above already works, it needs no training.</p>
+    <canvas class="chart" id="chart" width="560" height="150"></canvas>
+  </div>
+
+  <div class="card">
+    <h2>Step 3: Hide a word and ask the model</h2>
+    <div class="beats">
+      <b>This is what we start with:</b> a sentence the model trained on.<br>
+      <b>Next, this is what we have:</b> your trained model, reading in both directions at once.<br>
+      <b>Next, this is what we do:</b> click any word to hide it behind [MASK], and the model ranks its five best guesses with probabilities.<br>
+      <b>Next, this is what this is:</b> the masked word game, played live. Notice it can use words to the right of the mask just as much as words to the left. That bidirection is the whole reason BERT exists, and the thing the older left-to-right models could not do.
+    </div>
+    <label>Sentence
+      <select id="maskSentence" style="max-width:100%"></select>
+    </label>
+    <div class="toks" id="maskToks"></div>
+    <div id="predOut"><p class="note">Train the model in Step 2 first, then click a word here.</p></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 4: Look inside attention</h2>
+    <div class="beats">
+      <b>This is what we start with:</b> the same sentence, now running through your trained network.<br>
+      <b>Next, this is what we have:</b> attention, the mechanism inside each layer. Every piece produces a question (a query), an index card (a key), and content (a value). Each piece compares its query against every key, including pieces to its right, turns the scores into weights that sum to one, and reads a weighted blend of the values.<br>
+      <b>Next, this is what we do:</b> pick a layer and a head, and read the grid. A dark cell means the piece on the left is paying strong attention to the piece on top.<br>
+      <b>Next, this is what this is:</b> how context gets mixed. After two layers of this, the vector sitting at a word no longer means just that word. It means that word, in this sentence.
+    </div>
+    <label>Sentence
+      <select id="attnSentence" style="max-width:100%"></select>
+    </label>
+    <label style="margin-left:10px">Layer
+      <select id="attnLayer"><option value="0">1</option><option value="1">2</option></select>
+    </label>
+    <label style="margin-left:10px">Head
+      <select id="attnHead"><option value="0">1</option><option value="1">2</option></select>
+    </label>
+    <div id="attnOut"><p class="note">Train the model in Step 2 first.</p></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 5: Does this sentence come next?</h2>
+    <div class="beats">
+      <b>This is what we start with:</b> two sentences, in order.<br>
+      <b>Next, this is what we have:</b> the [CLS] vector from your trained model, which was taught to summarize the pair.<br>
+      <b>Next, this is what we do:</b> pick any two sentences and ask. A true continuation from the same little document should score high. A random pairing should score low.<br>
+      <b>Next, this is what this is:</b> the next sentence game, the second half of pre-training, built for tasks where the relationship between two sentences is the answer, like question answering.
+    </div>
+    <label>Sentence A
+      <select id="nspA" style="max-width:100%"></select>
+    </label><br>
+    <label>Sentence B
+      <select id="nspB" style="max-width:100%"></select>
+    </label><br>
+    <button id="askNSP" class="green" style="margin-top:10px" disabled>Ask the model</button>
+    <div class="probbar"><div id="nspBar" style="width:0%"></div></div>
+    <p class="status" id="statusNSP">Train the model in Step 2 first.</p>
+  </div>
+
+  <footer>An honest miniature. Real BERT-base has 12 layers, is 768 numbers wide, holds 110 million parameters, and pre-trained on about 3.3 billion words. This one has 2 layers, is 32 numbers wide, holds about 30,000 parameters, and pre-trained on 48 sentences you can read in Step 3's list. What is kept faithful: WordPiece pieces, the three added embeddings, [CLS] and [SEP], the 15 percent masking with its 80/10/10 split, bidirectional attention in every layer, and both of the paper's training games at once.</footer>
+</div>
+
+<script src="core.js"></script>
+<script>
+const tick = () => new Promise(r => setTimeout(r, 0));
+let model = null;
+
+// ---------- Step 1: tokenizer ----------
+function renderTokens() {
+  const a = document.getElementById('tokA').value;
+  const b = document.getElementById('tokB').value.trim();
+  const enc = encodePair(a, b || null);
+  const out = document.getElementById('tokOut');
+  out.innerHTML = '';
+  let realCount = 0;
+  enc.tokens.forEach((tok, i) => {
+    if (tok === '[PAD]') return;
+    realCount++;
+    const d = document.createElement('div');
+    const special = tok.startsWith('[');
+    d.className = 'tok' + (special ? ' special' : (enc.segs[i] === 1 ? ' segB' : ' segA'));
+    d.innerHTML = tok + '<small>id ' + enc.ids[i] + (special ? '' : ', sentence ' + (enc.segs[i] === 0 ? 'A' : 'B')) + '</small>';
+    out.appendChild(d);
+  });
+  const pieces = tokenize(a).length + (b ? tokenize(b).length : 0);
+  document.getElementById('tokNote').textContent =
+    'Your text became ' + pieces + ' pieces (plus the special markers). Blue pieces sit in sentence A, orange in sentence B. ' +
+    'A piece starting with ## glues onto the piece before it, so learn + ##ing is one word read as two pieces.';
+}
+document.getElementById('tokA').addEventListener('input', renderTokens);
+document.getElementById('tokB').addEventListener('input', renderTokens);
+renderTokens();
+
+// ---------- sentence selects ----------
+function fillSentences(sel, idx) {
+  SENTENCES.forEach((s, i) => {
+    const o = document.createElement('option');
+    o.value = i; o.textContent = (i + 1) + '. ' + s;
+    sel.appendChild(o);
+  });
+  sel.value = idx;
+}
+fillSentences(document.getElementById('maskSentence'), 0);
+fillSentences(document.getElementById('attnSentence'), 24);
+fillSentences(document.getElementById('nspA'), 6);
+fillSentences(document.getElementById('nspB'), 7);
+
+// ---------- Step 2: training ----------
+function drawChart(mlmHist, nspHist) {
+  const canvas = document.getElementById('chart');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = '#dde3ea'; ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
+  ctx.fillStyle = '#5a6a7d'; ctx.font = '11px sans-serif';
+  ctx.fillText('masked word accuracy (blue) and next sentence accuracy (green), percent', 8, 14);
+  const line = (hist, color) => {
+    if (hist.length < 2) return;
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+    hist.forEach((v, i) => {
+      const x = (i / (hist.length - 1)) * (W - 16) + 8;
+      const y = H - 8 - (v / 100) * (H - 30);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke(); ctx.lineWidth = 1;
+  };
+  // chance line for NSP at 50
+  const y50 = H - 8 - 0.5 * (H - 30);
+  ctx.strokeStyle = '#c0392b'; ctx.setLineDash([5, 4]);
+  ctx.beginPath(); ctx.moveTo(0, y50); ctx.lineTo(W, y50); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#c0392b'; ctx.fillText('coin flip = 50%', 8, y50 - 4);
+  line(mlmHist, '#2563eb');
+  line(nspHist, '#0e7a3d');
+}
+document.getElementById('train').onclick = async (ev) => {
+  const btn = ev.target;
+  btn.disabled = true;
+  const epochs = parseInt(document.getElementById('epochs').value, 10);
+  const status = document.getElementById('statusTrain');
+  const rng = mulberry32(Date.now() % 100000);
+  model = new TinyBERT({}, rng);
+  const mlmHist = [], nspHist = [];
+  for (let e = 1; e <= epochs; e++) {
+    const ex = buildExamples(rng);
+    for (let i = ex.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = ex[i]; ex[i] = ex[j]; ex[j] = t; }
+    let mlmC = 0, mlmN = 0, nspC = 0, nspN = 0;
+    for (let s = 0; s < ex.length; s += 8) {
+      model.zeroGrads();
+      for (const item of ex.slice(s, s + 8)) {
+        const r = model.lossAndBackward(item.ids, item.segs, item.targets, item.nsp);
+        mlmC += r.mlmAcc * r.mlmCount; mlmN += r.mlmCount;
+        if (r.nspCorrect >= 0) { nspC += r.nspCorrect; nspN++; }
+      }
+      model.step(0.005);
+      if (s % 64 === 0) await tick();
+    }
+    const mlmAcc = 100 * mlmC / mlmN, nspAcc = 100 * nspC / nspN;
+    mlmHist.push(mlmAcc); nspHist.push(nspAcc);
+    status.innerHTML = 'Epoch ' + e + ' of ' + epochs + ': masked word accuracy <span class="acc">' + mlmAcc.toFixed(1) + '%</span> (luck is 0.3%), next sentence accuracy <span class="acc">' + nspAcc.toFixed(1) + '%</span> (luck is 50%)';
+    drawChart(mlmHist, nspHist);
+    await tick();
+  }
+  status.innerHTML += '<br>Trained. Steps 3, 4 and 5 are open.';
+  document.getElementById('askNSP').disabled = false;
+  document.getElementById('statusNSP').textContent = 'Pick two sentences and ask.';
+  renderMask();
+  renderAttn();
+  btn.disabled = false;
+};
+
+// ---------- Step 3: mask predictor ----------
+let maskPos = -1;
+function renderMask() {
+  const s = SENTENCES[parseInt(document.getElementById('maskSentence').value, 10)];
+  const enc = encodePair(s, null);
+  const box = document.getElementById('maskToks');
+  box.innerHTML = '';
+  enc.tokens.forEach((tok, i) => {
+    if (tok === '[PAD]') return;
+    const d = document.createElement('div');
+    const special = tok.startsWith('[');
+    d.className = 'tok' + (special ? ' special' : ' clickable') + (i === maskPos ? ' masked' : '');
+    d.textContent = i === maskPos ? '[MASK]' : tok;
+    if (!special) d.onclick = () => { maskPos = i; runMask(enc, s); };
+    box.appendChild(d);
+  });
+  if (!model) return;
+  if (maskPos < 0) document.getElementById('predOut').innerHTML = '<p class="note">Click any word above to hide it and see the model guess.</p>';
+}
+function runMask(enc, sentence) {
+  renderMaskChipsOnly(enc);
+  const ids = [...enc.ids];
+  const trueTok = enc.tokens[maskPos];
+  ids[maskPos] = MASK;
+  const preds = model.predictMasked(ids, enc.segs)[maskPos];
+  const out = document.getElementById('predOut');
+  let html = '<p class="note">The hidden word was <b>' + trueTok + '</b>. The model\'s five best guesses:</p>';
+  preds.forEach((p, i) => {
+    const w = Math.max(2, Math.round(p.prob * 260));
+    const hit = p.token === trueTok ? ' (the true word)' : '';
+    html += '<div class="pred"><span class="predbar" style="width:' + w + 'px"></span>' + (i + 1) + '. <b>' + p.token + '</b> ' + (p.prob * 100).toFixed(1) + '%' + hit + '</div>';
+  });
+  out.innerHTML = html;
+}
+function renderMaskChipsOnly(enc) {
+  const box = document.getElementById('maskToks');
+  box.innerHTML = '';
+  enc.tokens.forEach((tok, i) => {
+    if (tok === '[PAD]') return;
+    const d = document.createElement('div');
+    const special = tok.startsWith('[');
+    d.className = 'tok' + (special ? ' special' : ' clickable') + (i === maskPos ? ' masked' : '');
+    d.textContent = i === maskPos ? '[MASK]' : tok;
+    if (!special) d.onclick = () => { maskPos = i; runMask(enc, null); };
+    box.appendChild(d);
+  });
+}
+document.getElementById('maskSentence').addEventListener('change', () => { maskPos = -1; renderMask(); });
+renderMask();
+
+// ---------- Step 4: attention ----------
+function renderAttn() {
+  const out = document.getElementById('attnOut');
+  if (!model) { out.innerHTML = '<p class="note">Train the model in Step 2 first.</p>'; return; }
+  const s = SENTENCES[parseInt(document.getElementById('attnSentence').value, 10)];
+  const enc = encodePair(s, null);
+  const layer = parseInt(document.getElementById('attnLayer').value, 10);
+  const head = parseInt(document.getElementById('attnHead').value, 10);
+  const maps = model.attentionMaps(enc.ids, enc.segs);
+  const A = maps[layer][head];
+  const toks = enc.tokens.filter(t => t !== '[PAD]');
+  let html = '<table class="heat"><tr><th></th>';
+  toks.forEach(t => { html += '<th>' + t + '</th>'; });
+  html += '</tr>';
+  toks.forEach((t, i) => {
+    html += '<tr><th>' + t + '</th>';
+    toks.forEach((_, j) => {
+      const v = A[i][j];
+      const bg = 'rgba(37,99,235,' + Math.min(1, v * 1.6).toFixed(2) + ')';
+      const fg = v > 0.45 ? '#fff' : '#5a6a7d';
+      html += '<td style="background:' + bg + ';color:' + fg + '">' + Math.round(v * 100) + '</td>';
+    });
+    html += '</tr>';
+  });
+  html += '</table><p class="note">Layer ' + (layer + 1) + ', head ' + (head + 1) + '. Numbers are percentages. Every row sums to 100: each piece hands out exactly one unit of attention, and it may spend it on pieces to its right as freely as on pieces to its left.</p>';
+  out.innerHTML = html;
+}
+document.getElementById('attnSentence').addEventListener('change', renderAttn);
+document.getElementById('attnLayer').addEventListener('change', renderAttn);
+document.getElementById('attnHead').addEventListener('change', renderAttn);
+
+// ---------- Step 5: NSP ----------
+document.getElementById('askNSP').onclick = () => {
+  const a = SENTENCES[parseInt(document.getElementById('nspA').value, 10)];
+  const b = SENTENCES[parseInt(document.getElementById('nspB').value, 10)];
+  const enc = encodePair(a, b);
+  const p = model.predictNSP(enc.ids, enc.segs);
+  document.getElementById('nspBar').style.width = Math.round(p * 100) + '%';
+  document.getElementById('statusNSP').innerHTML =
+    'The model says there is a <span class="acc">' + (p * 100).toFixed(1) + '%</span> chance that sentence B follows sentence A. ' +
+    (p > 0.5 ? 'It leans: yes, this is a real continuation.' : 'It leans: no, these two do not belong together.');
+};
+</script>
+</body>
+</html>
