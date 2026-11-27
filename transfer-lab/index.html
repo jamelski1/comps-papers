@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transfer Lab: Yosinski et al. 2014, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --frozen: #0369a1; --warn: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --frozen: #38bdf8; --warn: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  select { font-family: inherit; font-size: 15px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); }
+  label { font-size: 15px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; }
+  .status .acc { font-weight: bold; }
+  .net { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0 4px; }
+  .block { flex: 1 1 150px; border: 2px solid var(--border); border-radius: 10px; padding: 12px; background: var(--surface2); }
+  .block h3 { margin: 0 0 4px; font-size: 16px; }
+  .block .what { font-size: 13.5px; color: var(--muted); line-height: 1.45; min-height: 58px; }
+  .block .state { font-size: 13px; font-weight: bold; margin-top: 6px; }
+  .block.copied { border-color: var(--accent); }
+  .block.frozen { border-color: var(--frozen); }
+  .toggle { display: flex; gap: 6px; margin-top: 8px; }
+  .toggle button { flex: 1; padding: 6px 4px; font-size: 13.5px; background: transparent; color: var(--muted); border: 1px solid var(--border); }
+  .toggle button.on-frozen { background: var(--frozen); border-color: var(--frozen); color: #fff; }
+  .toggle button.on-tune { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+  .samples { display: flex; gap: 14px; flex-wrap: wrap; }
+  .samples figure { margin: 0; }
+  .samples figcaption { font-size: 13px; color: var(--muted); text-align: center; margin-top: 3px; }
+  .samples canvas { border: 1px solid var(--border); border-radius: 6px; image-rendering: pixelated; width: 56px; height: 56px; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .best { font-weight: bold; }
+  canvas.chart { width: 100%; height: 150px; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  .stepper { display: inline-flex; align-items: center; gap: 8px; }
+  .stepper button { padding: 5px 12px; }
+  .stepper .n { font-size: 18px; font-weight: bold; min-width: 20px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Transfer Lab</h1>
+  <p class="sub">The Yosinski et al. (2014) experiment, small enough to run in your browser. Train a network on one task, copy its first blocks into a network for a new task, and choose for each copied block whether it stays <b>frozen</b> or keeps learning (<b>fine-tunes</b>). Then compare against training the new task from scratch.</p>
+
+  <div class="card">
+    <h2>The two tasks</h2>
+    <p class="beats"><b>This is what we start with:</b> real Fashion-MNIST clothing pictures, shrunk to 14 by 14 pixels, split the way the paper split ImageNet. <b>Task A</b> is tops and dresses: T-shirt, Trouser, Pullover, Dress, Coat. <b>Task B</b> is footwear and bags: Sandal, Shirt, Sneaker, Bag, Ankle boot. Each task has 900 training pictures and 250 test pictures held back for scoring.</p>
+    <div class="samples" id="samplesA"></div>
+    <div class="samples" id="samplesB" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card">
+    <h2>The network</h2>
+    <p class="beats">Three blocks and a head. Data flows left to right for every picture. Block 1 reacts to edges and light-dark patches, Block 2 combines them into textures and simple shapes, Block 3 builds larger patterns tied to the task, and the head names one of the five classes. Each block is a matrix of weights, numbers the training adjusts. Freezing a block means its numbers stop changing.</p>
+    <div class="net" id="netDiagram"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 1: Train the base network on Task A</h2>
+    <p class="beats"><b>This is what we do:</b> train all blocks and the head on Task A. One epoch means every Task A picture has passed through the network once. <b>This is what this is:</b> the trained base network is the donor. Its early blocks are the general features the paper says transfer.</p>
+    <div class="row">
+      <label>Epochs
+        <select id="epochsA"><option>3</option><option selected>5</option><option>8</option></select>
+      </label>
+      <button id="trainA">Train base network on Task A</button>
+    </div>
+    <canvas class="chart" id="chartA" width="800" height="150"></canvas>
+    <div class="status" id="statusA">Not trained yet. Task B transfer needs this base first.</div>
+  </div>
+
+  <div class="card">
+    <h2>Step 2: Transfer to Task B, your way</h2>
+    <p class="beats"><b>This is what we have:</b> the trained base from Step 1. <b>This is what we do:</b> copy its first blocks into a fresh network with a new head (Task B has different classes, so the head can never transfer), set each copied block to frozen or fine-tune using the toggles on the network diagram above, then train on Task B. <b>This is what this is:</b> the paper's BnB (frozen) and BnB+ (fine-tuned) conditions, with the freeze line exactly where you put it.</p>
+    <div class="row">
+      <label>Blocks to copy</label>
+      <span class="stepper">
+        <button class="secondary" id="copyMinus">-</button>
+        <span class="n" id="copyN">2</span>
+        <button class="secondary" id="copyPlus">+</button>
+      </span>
+      <label>Task B training pictures
+        <select id="dataB"><option value="900" selected>All 900</option><option value="250">Scarce: 250</option></select>
+      </label>
+      <label>Epochs
+        <select id="epochsB"><option>3</option><option selected>5</option><option>8</option></select>
+      </label>
+    </div>
+    <div class="row">
+      <button id="trainTransfer" disabled>Train Task B with transfer</button>
+    </div>
+    <canvas class="chart" id="chartB" width="800" height="150"></canvas>
+    <div class="status" id="statusB">Waiting for the base network.</div>
+  </div>
+
+  <div class="card">
+    <h2>Step 3: The honest comparison, from scratch</h2>
+    <p class="beats"><b>This is what we do:</b> train a brand new network on Task B with no copied blocks, using the same picture count and epochs you picked in Step 2. <b>This is what this is:</b> the baseline. Transfer only means something if it beats, or matches with less data, this number.</p>
+    <div class="row">
+      <button id="trainScratch">Train Task B from scratch</button>
+    </div>
+    <div class="status" id="statusScratch">No scratch run yet.</div>
+  </div>
+
+  <div class="card">
+    <h2>Results</h2>
+    <table>
+      <thead><tr><th>Run</th><th>Setup</th><th>Task B test accuracy</th></tr></thead>
+      <tbody id="resultsBody"><tr><td colspan="3" style="color:var(--muted)">No runs yet. Train something above.</td></tr></tbody>
+    </table>
+    <div class="row"><button class="secondary" id="clearRuns">Clear results</button></div>
+    <p class="beats" style="margin-top:12px">What to watch for, from the paper: copying even one block usually helps or matches scratch, fine-tuning the copied blocks is the reliable winner, and freezing the later blocks can sag badly, because neighboring layers learn to work as a team (fragile co-adaptation) and a frozen block cannot adjust to its new partners. Your numbers will move a little from run to run; the directions are the lesson.</p>
+  </div>
+
+  <p class="foot">A small sketch, not a replication: the paper used a convolutional network on ImageNet; this app uses a plain three-block network on Fashion-MNIST pictures shrunk to 14 by 14, the same split as the companion notebook. Everything runs on your device; no data leaves the page. Companion to Yosinski, Clune, Bengio and Lipson (2014), "How transferable are features in deep neural networks?"</p>
+</div>
+
+<script src="data.js"></script>
+<script src="core.js"></script>
+<script>
+const DATA = decodeAll(FMNIST_DATA);
+let baseNet = null;
+let copyCount = 2;
+const frozenFlags = [true, true, true]; // default matches the paper's BnB condition
+const runs = [];
+let busy = false;
+
+const BLOCK_INFO = [
+  { name: 'Block 1', size: '196 to 128', what: 'Edges, corners, light and dark patches. The most general features in the network.' },
+  { name: 'Block 2', size: '128 to 96', what: 'Textures and simple shapes built from Block 1 edges. The co-adaptation zone.' },
+  { name: 'Block 3', size: '96 to 64', what: 'Larger patterns tied to the task it trained on. The most specific block.' },
+  { name: 'Head', size: '64 to 5', what: 'Names one of the five classes. Never transfers: Task B has different classes.' },
+];
+
+function drawSamples(elId, task, names, seed) {
+  const el = document.getElementById(elId);
+  const rng = mulberry32(seed);
+  const seen = new Set();
+  for (let shown = 0; shown < 5; shown++) {
+    let k; do { k = Math.floor(rng() * task.xTrain.length); } while (seen.has(k));
+    seen.add(k);
+    const fig = document.createElement('figure');
+    const cv = document.createElement('canvas'); cv.width = 14; cv.height = 14;
+    const ctx = cv.getContext('2d');
+    const img = ctx.createImageData(14, 14);
+    for (let p = 0; p < 196; p++) {
+      const v = Math.round(task.xTrain[k][p] * 255);
+      img.data[p * 4] = img.data[p * 4 + 1] = img.data[p * 4 + 2] = v; img.data[p * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    const cap = document.createElement('figcaption');
+    cap.textContent = names[task.yTrain[k]];
+    fig.appendChild(cv); fig.appendChild(cap); el.appendChild(fig);
+  }
+}
+
+function renderDiagram() {
+  const el = document.getElementById('netDiagram');
+  el.innerHTML = '';
+  BLOCK_INFO.forEach((info, i) => {
+    const div = document.createElement('div');
+    div.className = 'block';
+    const isHead = i === 3;
+    const copied = !isHead && baseNet && i < copyCount;
+    if (copied) div.classList.add(frozenFlags[i] ? 'frozen' : 'copied');
+    let state;
+    if (isHead) state = baseNet ? 'Always new for Task B' : 'Trains in Step 1';
+    else if (!baseNet) state = 'Trains in Step 1';
+    else if (i < copyCount) state = frozenFlags[i] ? 'Copied: FROZEN' : 'Copied: fine-tunes';
+    else state = 'Not copied: trains fresh';
+    div.innerHTML = '<h3>' + info.name + '</h3><div style="font-size:13px;color:var(--muted)">' + info.size +
+      '</div><div class="what">' + info.what + '</div><div class="state">' + state + '</div>';
+    if (!isHead) {
+      const tog = document.createElement('div'); tog.className = 'toggle';
+      const bf = document.createElement('button'); bf.textContent = 'Frozen';
+      const bt = document.createElement('button'); bt.textContent = 'Fine-tune';
+      if (frozenFlags[i]) bf.className = 'on-frozen'; else bt.className = 'on-tune';
+      bf.disabled = bt.disabled = !baseNet || i >= copyCount || busy;
+      bf.onclick = () => { frozenFlags[i] = true; renderDiagram(); };
+      bt.onclick = () => { frozenFlags[i] = false; renderDiagram(); };
+      tog.appendChild(bf); tog.appendChild(bt); div.appendChild(tog);
+    }
+    el.appendChild(div);
+  });
+}
+
+function drawChart(canvasId, history, color) {
+  const cv = document.getElementById(canvasId);
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = '#999'; ctx.lineWidth = 1;
+  ctx.strokeRect(0.5, 0.5, W - 1, H - 1);
+  ctx.fillStyle = '#888'; ctx.font = '12px Georgia';
+  ctx.fillText('test accuracy per epoch', 10, 16);
+  ctx.fillText('100%', W - 42, 16); ctx.fillText('0%', W - 30, H - 8);
+  if (!history.length) return;
+  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+  history.forEach((acc, i) => {
+    const x = 20 + (W - 40) * (history.length === 1 ? 0.5 : i / (history.length - 1));
+    const y = H - 12 - (H - 34) * acc;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+}
+
+function scarceData(task, n) {
+  return { xTrain: task.xTrain.slice(0, n), yTrain: task.yTrain.slice(0, n), xTest: task.xTest, yTest: task.yTest };
+}
+
+function addRun(label, setup, acc) {
+  runs.push({ label, setup, acc });
+  const body = document.getElementById('resultsBody');
+  body.innerHTML = '';
+  const best = Math.max(...runs.map(r => r.acc));
+  runs.forEach(r => {
+    const tr = document.createElement('tr');
+    if (r.acc === best) tr.className = 'best';
+    tr.innerHTML = '<td>' + r.label + '</td><td>' + r.setup + '</td><td>' + (r.acc * 100).toFixed(1) + '%</td>';
+    body.appendChild(tr);
+  });
+}
+
+function setBusy(b) {
+  busy = b;
+  ['trainA', 'trainTransfer', 'trainScratch', 'copyMinus', 'copyPlus'].forEach(id => {
+    document.getElementById(id).disabled = b || (id === 'trainTransfer' && !baseNet);
+  });
+  renderDiagram();
+}
+
+const tick = () => new Promise(r => setTimeout(r, 10));
+
+document.getElementById('trainA').onclick = async () => {
+  setBusy(true);
+  const epochs = parseInt(document.getElementById('epochsA').value, 10);
+  const status = document.getElementById('statusA');
+  baseNet = makeNet(mulberry32(Date.now() % 100000));
+  const liveA = [];
+  const hist = await trainEpochs(baseNet, DATA.A, epochs, 0.003, mulberry32(Date.now() % 100000), async (e, loss, acc) => {
+    liveA.push(acc);
+    status.innerHTML = 'Epoch ' + e + ' of ' + epochs + ': loss ' + loss.toFixed(3) + ', Task A test accuracy <span class="acc">' + (acc * 100).toFixed(1) + '%</span>';
+    drawChart('chartA', liveA, '#2563eb');
+    await tick();
+  });
+  const finalAcc = hist[hist.length - 1];
+  status.innerHTML = 'Base trained. Final Task A test accuracy <span class="acc">' + (finalAcc * 100).toFixed(1) + '%</span>. Now set your transfer in Step 2.';
+  document.getElementById('statusB').textContent = 'Base ready. Choose blocks and freeze settings, then train.';
+  addRun('Base on Task A', epochs + ' epochs, all blocks trained', finalAcc);
+  setBusy(false);
+};
+
+document.getElementById('copyMinus').onclick = () => { copyCount = Math.max(0, copyCount - 1); document.getElementById('copyN').textContent = copyCount; renderDiagram(); };
+document.getElementById('copyPlus').onclick = () => { copyCount = Math.min(3, copyCount + 1); document.getElementById('copyN').textContent = copyCount; renderDiagram(); };
+
+document.getElementById('trainTransfer').onclick = async () => {
+  if (!baseNet) return;
+  setBusy(true);
+  const epochs = parseInt(document.getElementById('epochsB').value, 10);
+  const nData = parseInt(document.getElementById('dataB').value, 10);
+  const status = document.getElementById('statusB');
+  const net = transferNet(baseNet, copyCount, frozenFlags, mulberry32(Date.now() % 100000));
+  const data = scarceData(DATA.B, nData);
+  const liveB = [];
+  const hist = await trainEpochs(net, data, epochs, 0.003, mulberry32(Date.now() % 100000), async (e, loss, acc) => {
+    liveB.push(acc);
+    status.innerHTML = 'Epoch ' + e + ' of ' + epochs + ': loss ' + loss.toFixed(3) + ', Task B test accuracy <span class="acc">' + (acc * 100).toFixed(1) + '%</span>';
+    drawChart('chartB', liveB, '#0e7a3d');
+    await tick();
+  });
+  const parts = [];
+  for (let i = 0; i < copyCount; i++) parts.push('Block ' + (i + 1) + ' ' + (frozenFlags[i] ? 'frozen' : 'fine-tuned'));
+  const setup = (copyCount === 0 ? 'no blocks copied' : parts.join(', ')) + '; ' + nData + ' pictures; ' + epochs + ' epochs';
+  status.innerHTML = 'Transfer run done. Task B test accuracy <span class="acc">' + (hist[hist.length - 1] * 100).toFixed(1) + '%</span> with ' + setup + '.';
+  addRun('Transfer to Task B', setup, hist[hist.length - 1]);
+  setBusy(false);
+};
+
+document.getElementById('trainScratch').onclick = async () => {
+  setBusy(true);
+  const epochs = parseInt(document.getElementById('epochsB').value, 10);
+  const nData = parseInt(document.getElementById('dataB').value, 10);
+  const status = document.getElementById('statusScratch');
+  const net = makeNet(mulberry32(Date.now() % 100000));
+  const data = scarceData(DATA.B, nData);
+  const hist = await trainEpochs(net, data, epochs, 0.003, mulberry32(Date.now() % 100000), async (e, loss, acc) => {
+    status.innerHTML = 'Epoch ' + e + ' of ' + epochs + ': loss ' + loss.toFixed(3) + ', Task B test accuracy <span class="acc">' + (acc * 100).toFixed(1) + '%</span>';
+    await tick();
+  });
+  status.innerHTML = 'Scratch run done. Task B test accuracy <span class="acc">' + (hist[hist.length - 1] * 100).toFixed(1) + '%</span> with ' + nData + ' pictures and ' + epochs + ' epochs.';
+  addRun('Task B from scratch', 'no copy; ' + nData + ' pictures; ' + epochs + ' epochs', hist[hist.length - 1]);
+  setBusy(false);
+};
+
+document.getElementById('clearRuns').onclick = () => {
+  runs.length = 0;
+  document.getElementById('resultsBody').innerHTML = '<tr><td colspan="3" style="color:var(--muted)">No runs yet. Train something above.</td></tr>';
+};
+
+drawSamples('samplesA', DATA.A, FMNIST_DATA.namesA, 3);
+drawSamples('samplesB', DATA.B, FMNIST_DATA.namesB, 4);
+renderDiagram();
+</script>
+</body>
+</html>
