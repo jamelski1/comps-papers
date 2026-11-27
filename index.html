@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comprehensive Exam Gallery: AI/ML Reading List</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; margin: 0; background: #f6f7f9; color: #1c2430; }
+  .wrap { max-width: 1020px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  .sub { color: #5a6a7d; font-size: 16px; margin: 0 0 18px; }
+  .tools { background: #fff; border: 1px solid #dde3ea; border-radius: 10px; padding: 14px 18px; margin-bottom: 20px; }
+  .tools h2 { font-size: 16px; margin: 0 0 8px; }
+  .tools a { display: inline-block; margin: 3px 14px 3px 0; color: #2563eb; text-decoration: none; font-weight: 600; }
+  .tools a:hover { text-decoration: underline; }
+  .bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; }
+  .bar input { flex: 1; min-width: 200px; padding: 10px 12px; font-size: 15px; border: 1px solid #c4cedb; border-radius: 8px; }
+  .count { color: #5a6a7d; font-size: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+  .card { background: #fff; border: 1px solid #dde3ea; border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; }
+  .card.live { border-color: #0e7a3d; box-shadow: 0 1px 6px rgba(14,122,61,.15); }
+  .num { font-size: 26px; font-weight: 800; color: #2563eb; }
+  .card.live .num { color: #0e7a3d; }
+  .cite { font-size: 16px; font-weight: 700; line-height: 1.35; }
+  .topic { color: #37475a; font-size: 14.5px; line-height: 1.45; }
+  .date { color: #8494a9; font-size: 13px; }
+  .chip { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: #eef1f5; color: #5a6a7d; width: fit-content; }
+  .chip.live { background: #e2f4e8; color: #0e7a3d; }
+  .chip.kit { background: #e7eeff; color: #2563eb; }
+  .chip.done { background: #fdf0d5; color: #8a6414; }
+  .links { margin-top: auto; padding-top: 8px; display: flex; gap: 14px; flex-wrap: wrap; }
+  .links a { color: #2563eb; text-decoration: none; font-weight: 600; font-size: 14.5px; }
+  .links a:hover { text-decoration: underline; }
+  .links a.open { background: #0e7a3d; color: #fff; padding: 7px 14px; border-radius: 7px; }
+  .links a.open:hover { text-decoration: none; background: #0b6131; }
+  footer { color: #8494a9; font-size: 13px; margin-top: 30px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Comprehensive Exam Gallery</h1>
+  <p class="sub">The AI/ML reading list, all 30 papers in list order, numbered the way the exam list numbers them. As an interactive app or study kit gets built for a paper, its card lights up with the link.</p>
+
+  <div class="tools">
+    <h2>Study tools</h2>
+    <a href="https://notebook.google.com/notebook/6b58fa53-bae7-4314-afab-0620cb2879ec" target="_blank" rel="noopener">NotebookLM: Comps Reading</a>
+    <a href="https://notebook.google.com/notebook/bf603d9b-c734-4dd5-b1de-e3e85a2af8c1" target="_blank" rel="noopener">NotebookLM: AI-ML Comprehensive Exam Study</a>
+    <a href="https://github.com/jamelski1/comps-papers" target="_blank" rel="noopener">GitHub: comps-papers (one branch per paper)</a>
+  </div>
+
+  <div class="bar">
+    <input id="filter" type="search" placeholder="Filter by number, author, or topic, for example 3, BERT, or privacy">
+    <span class="count" id="count"></span>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <footer>Built so far: 1 live app, 1 study kit, 1 paper already presented. The rest join as their study blocks come up, heavy phase Dec 19, 2026 to Jan 8, 2027, double tap Jan 9 to 14, 2027. This gallery is updated each time a new app ships.</footer>
+</div>
+
+<script>
+const PAPERS = [
+  { n: 1,  cite: "Rombach et al. (2022)", topic: "Latent diffusion models: generating images by denoising in a compressed latent space instead of pixel space.", date: "First pass: Nov 18, 2026", status: "kit", statusText: "In NotebookLM", links: [["AI-ML Exam Study notebook", "https://notebook.google.com/notebook/bf603d9b-c734-4dd5-b1de-e3e85a2af8c1"]] },
+  { n: 2,  cite: "Devlin et al. (2018)", topic: "BERT: bidirectional transformer pre-training with masked language modeling and next sentence prediction.", date: "First pass: Nov 20, 2026", status: "kit", statusText: "Study kit ready", links: [["Study kit on the bert branch", "https://github.com/jamelski1/comps-papers/tree/bert"]] },
+  { n: 3,  cite: "Yosinski et al. (2014)", topic: "How transferable are features in deep neural networks? Layer generality, fragile co-adaptation, and fine-tuning.", date: "First pass: Nov 25-26, 2026", status: "live", statusText: "Live app", links: [["Open Transfer Lab", "https://transfer-lab-qsb3.onrender.com", "open"], ["Code on the yosinski branch", "https://github.com/jamelski1/comps-papers/tree/yosinski"], ["NotebookLM: Comps Reading", "https://notebook.google.com/notebook/6b58fa53-bae7-4314-afab-0620cb2879ec"]] },
+  { n: 4,  cite: "Bolukbasi et al. (2016)", topic: "Man is to computer programmer as woman is to homemaker? Debiasing word embeddings.", date: "First pass: Nov 28, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 5,  cite: "Rizk et al. (2018)", topic: "Decision making in multiagent systems: a survey of data-driven methods.", date: "First pass: Dec 2, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 6,  cite: "Brin and Page (1998)", topic: "PageRank: the anatomy of a large-scale hypertextual web search engine.", date: "Presented Oct 29, 2026", status: "done", statusText: "Done: presented in IS 809", links: [] },
+  { n: 7,  cite: "Hamilton et al. (2017)", topic: "GraphSAGE: inductive representation learning on large graphs.", date: "First pass: Dec 5, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 8,  cite: "Adomavicius and Tuzhilin (2005)", topic: "Toward the next generation of recommender systems: a survey and possible extensions.", date: "First pass: Dec 9, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 9,  cite: "Koren et al. (2009)", topic: "Matrix factorization techniques for recommender systems.", date: "First pass: Dec 12, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 10, cite: "Griffiths and Steyvers (2004)", topic: "Finding scientific topics: topic models (LDA) with Gibbs sampling.", date: "First pass: Dec 19, 2026 (makeup)", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 11, cite: "Berger et al. (1996)", topic: "A maximum entropy approach to natural language processing.", date: "First pass: Dec 19, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 12, cite: "LeCun et al. (2015)", topic: "Deep learning: the Nature review of representation learning, backpropagation, CNNs and RNNs.", date: "First pass: Dec 19, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 13, cite: "Burges (1998)", topic: "A tutorial on support vector machines for pattern recognition.", date: "First pass: Dec 21, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 14, cite: "Mikolov et al. (2013)", topic: "word2vec: efficient estimation of word representations in vector space.", date: "First pass: Dec 21, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 15, cite: "Ghahramani and Jordan (1997)", topic: "Factorial hidden Markov models: several interacting chains for structured time series.", date: "First pass: Dec 22, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 16, cite: "Rakthanmanon et al. (2012)", topic: "Searching and mining trillions of time series subsequences under dynamic time warping.", date: "First pass: Dec 22, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 17, cite: "Berners-Lee et al. (2001)", topic: "The Semantic Web: machines understanding documents through shared meaning.", date: "First pass: Dec 23, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 18, cite: "Airoldi et al. (2008)", topic: "Mixed membership stochastic blockmodels for relational data.", date: "First pass: Dec 23, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 19, cite: "Goodfellow et al. (2014)", topic: "Generative adversarial nets: a generator and a discriminator trained against each other.", date: "First pass: Dec 26, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 20, cite: "Blei (2014)", topic: "Build, compute, critique, repeat: data analysis with latent variable models.", date: "First pass: Dec 26, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 21, cite: "Vaswani et al. (2017)", topic: "Attention is all you need: the transformer architecture.", date: "First pass: Dec 28, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 22, cite: "Bender et al. (2021)", topic: "On the dangers of stochastic parrots: risks of very large language models.", date: "First pass: Dec 28, 2026", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 23, cite: "Arulkumaran et al. (2017)", topic: "Deep reinforcement learning: a brief survey.", date: "First pass: Jan 5, 2027", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 24, cite: "Dwork (2006)", topic: "Differential privacy: provable privacy guarantees for statistical databases.", date: "First pass: Jan 5, 2027", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 25, cite: "Guo et al. (2020)", topic: "A survey of learning causality with data: problems and methods.", date: "First pass: Jan 6, 2027", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 26, cite: "He et al. (2016)", topic: "ResNet: deep residual learning for image recognition.", date: "First pass: Jan 6, 2027", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 27, cite: "Krizhevsky et al. (2017)", topic: "AlexNet: ImageNet classification with deep convolutional neural networks.", date: "First pass: Jan 7, 2027", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 28, cite: "Schölkopf et al. (2021)", topic: "Toward causal representation learning.", date: "First pass: Jan 7, 2027", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 29, cite: "Angwin et al. (2016)", topic: "Machine bias: the ProPublica analysis of the COMPAS risk assessment tool.", date: "First pass: Jan 8, 2027", status: "todo", statusText: "Not built yet", links: [] },
+  { n: 30, cite: "Ruder (2016)", topic: "An overview of gradient descent optimization algorithms, from SGD to Adam.", date: "First pass: Jan 8, 2027", status: "todo", statusText: "Not built yet", links: [] }
+];
+
+const grid = document.getElementById('grid');
+const count = document.getElementById('count');
+
+function render(list) {
+  grid.innerHTML = '';
+  list.forEach(p => {
+    const card = document.createElement('div');
+    card.className = 'card' + (p.status === 'live' ? ' live' : '');
+    const chipClass = p.status === 'live' ? 'chip live' : p.status === 'kit' ? 'chip kit' : p.status === 'done' ? 'chip done' : 'chip';
+    let linksHtml = '';
+    if (p.links.length) {
+      linksHtml = '<div class="links">' + p.links.map(l =>
+        '<a href="' + l[1] + '" target="_blank" rel="noopener"' + (l[2] === 'open' ? ' class="open"' : '') + '>' + l[0] + '</a>'
+      ).join('') + '</div>';
+    }
+    card.innerHTML =
+      '<div class="num">#' + p.n + '</div>' +
+      '<div class="cite">' + p.cite + '</div>' +
+      '<div class="topic">' + p.topic + '</div>' +
+      '<div class="date">' + p.date + '</div>' +
+      '<span class="' + chipClass + '">' + p.statusText + '</span>' +
+      linksHtml;
+    grid.appendChild(card);
+  });
+  count.textContent = 'Showing ' + list.length + ' of 30 papers';
+}
+
+document.getElementById('filter').addEventListener('input', e => {
+  const q = e.target.value.trim().toLowerCase();
+  if (!q) { render(PAPERS); return; }
+  render(PAPERS.filter(p =>
+    String(p.n) === q ||
+    p.cite.toLowerCase().includes(q) ||
+    p.topic.toLowerCase().includes(q) ||
+    p.statusText.toLowerCase().includes(q)
+  ));
+});
+
+render(PAPERS);
+</script>
+</body>
+</html>
