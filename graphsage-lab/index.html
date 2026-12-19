@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GraphSAGE Lab: Hamilton, Ying and Leskovec 2017, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --bio: #0e7a3d; --warn: #b45309; --new: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --bio: #4ade80; --warn: #fbbf24; --new: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button.chipbtn { background: transparent; color: var(--text); border-color: var(--border); padding: 7px 13px; }
+  button.chipbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; line-height: 1.5; }
+  .status .big { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  svg.plot { width: 100%; height: auto; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13.5px; color: var(--muted); margin-top: 8px; }
+  .legend .sw { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .vec { font-variant-numeric: tabular-nums; font-size: 15.5px; line-height: 1.6; word-break: break-word; }
+  svg .node { cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>GraphSAGE Lab</h1>
+  <p class="sub">The Hamilton, Ying and Leskovec (2017) idea, small enough to run in your browser. Older embedding methods learn one vector per node and store them in a lookup table. GraphSAGE learns a <b>recipe</b> instead: sample a few neighbors, aggregate their features, glue the result to the node's own vector, and transform. A recipe can cook for a node it has never seen, and the last panel of this lab is that moment. The graph and the weight matrices are the same ones as the companion notebook, so the machinery matches; the neighbor samples are drawn fresh each time, as they are in the real algorithm.</p>
+
+  <div class="card">
+    <h2>Three words to nail down first</h2>
+    <p class="beats"><b>Transductive</b> means the model only knows the nodes it trained on: DeepWalk's embedding table has one row per node, and a new node has no row. <b>Inductive</b> means the model learned a function, so new nodes, and even whole new graphs, can be embedded on arrival. An <b>aggregator</b> is the function that squeezes a set of neighbor vectors into one vector. It gets an unordered set, so it must not care about the order the neighbors arrive in; the paper calls that being symmetric.</p>
+  </div>
+
+  <div class="card">
+    <h2>The toy graph: 12 papers, 2 fields</h2>
+    <p class="beats"><b>This is what we start with:</b> 12 papers as nodes, an edge wherever one cites another. Blue nodes are machine learning papers, green nodes are biology papers, and one cross edge (Bandit Theory to Clinical Trials) keeps the two groups honest. Each paper has 3 feature numbers: how much it is about machine learning, biology, and statistics. <b>Click any node</b> to make it the target of the steps below.</p>
+    <svg class="plot" id="plot" viewBox="0 0 840 520" role="img" aria-label="The 12-node toy citation graph"></svg>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--accent)"></span>machine learning paper</span>
+      <span><span class="sw" style="background:var(--bio)"></span>biology paper</span>
+      <span><span class="sw" style="background:var(--new)"></span>the new node (appears in the last step)</span>
+      <span><span class="sw" style="background:transparent;border:2px solid var(--warn)"></span>sampled neighbor</span>
+    </div>
+    <div class="status" id="targetOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 1: Sample a fixed-size neighborhood</h2>
+    <p class="beats"><b>This is what we have:</b> a target node and its full neighbor list. On the paper's Reddit graph the average node has 492 neighbors, so using all of them makes every batch cost a different, unpredictable amount. <b>This is what we do:</b> draw a fixed number of neighbors, uniformly at random, and ignore the rest this round. The paper used S1 = 25 at hop 1 and S2 = 10 at hop 2. Our toy uses 3. If a node has fewer neighbors than the sample size, we draw with replacement so the size stays exact.</p>
+    <div class="row">
+      <span>Sample size S:</span>
+      <button class="chipbtn sbtn" data-s="2">2</button>
+      <button class="chipbtn sbtn on" data-s="3">3</button>
+      <button class="chipbtn sbtn" data-s="99">all</button>
+      <button id="drawSample">Draw a sample</button>
+    </div>
+    <div class="status" id="sampleOut">No sample drawn yet.</div>
+  </div>
+
+  <div class="card">
+    <h2>Step 2: Aggregate the sample</h2>
+    <p class="beats"><b>This is what we do:</b> squeeze the sampled neighbor vectors into one neighborhood vector. Pick an aggregator and compare. <b>Mean</b> averages them. <b>Pooling</b> runs each neighbor through a small learned network, then takes the elementwise maximum; it is symmetric and trainable, and it was the paper's best or near best everywhere. <b>LSTM</b> reads the neighbors one at a time in the order drawn; the version here is a teaching stand-in (a position-weighted average) that keeps the one property that matters for the paper's argument, order sensitivity. A real LSTM is not symmetric, and the paper fed it random shuffles of the neighbors to cope.</p>
+    <div class="row">
+      <button class="chipbtn abtn on" data-a="mean">Mean</button>
+      <button class="chipbtn abtn" data-a="pool">Pooling</button>
+      <button class="chipbtn abtn" data-a="lstm">LSTM (stand-in)</button>
+      <button class="secondary" id="shuffleBtn">Shuffle the order</button>
+    </div>
+    <div class="status" id="aggOut">Draw a sample in Step 1 first.</div>
+  </div>
+
+  <div class="card">
+    <h2>Step 3: Concatenate, transform, and that is layer 1</h2>
+    <p class="beats"><b>This is what we have:</b> the target's own feature vector and the neighborhood vector from Step 2. <b>This is what we do:</b> glue them end to end (concatenation), multiply by the weight matrix W1, switch off the negatives (ReLU), and scale the result to length 1. <b>This is what this is:</b> the target's layer 1 vector, h1. Keeping the node's own vector separate from the neighborhood's, instead of blending them into one average, is the fingerprint of GraphSAGE. The GCN aggregator does the blending version: it averages the node in with its neighbors and transforms once, and in the paper it consistently scored worse.</p>
+    <div class="row"><button id="layer1Btn" disabled>Run layer 1 for the target</button></div>
+    <div class="status" id="layer1Out">Waiting for Step 2.</div>
+  </div>
+
+  <div class="card">
+    <h2>Step 4: Hop 2, and the embedding is done</h2>
+    <p class="beats"><b>This is what we do:</b> the same update once more, with a second weight matrix W2 and a smaller sample (S2 = 2 here, 10 in the paper). The neighbors now contribute their h1 vectors, which already contain their own neighborhoods, so the final embedding z reflects two hops of the graph. The paper found K = 2 layers gained about 10 to 15 percent over K = 1, and K past 2 gained almost nothing at 10 to 100 times the runtime, so K = 2 is what the paper uses everywhere. Below, the target's z is classified by the nearest group centroid, the lab's stand-in for the classifier the paper trains on top.</p>
+    <div class="row"><button id="layer2Btn" disabled>Run layer 2 and classify the target</button></div>
+    <div class="status" id="layer2Out">Waiting for Step 3.</div>
+  </div>
+
+  <div class="card">
+    <h2>The inductive moment: a node nobody has seen</h2>
+    <p class="beats"><b>This is what we start with:</b> a new paper, "Transformers for Proteins," arrives after training is finished. Its features are mixed, leaning only slightly toward biology, and it cites three of our papers: Protein Folding, Gene Networks, and Drug Response. <b>This is what we do:</b> nothing new. Same W1, same W2, same recipe, using its neighbors' existing vectors. No retraining. <b>This is what this is:</b> induction, and it is the paper's whole point.</p>
+    <div class="row"><button id="newNodeBtn">The new paper arrives</button></div>
+    <div class="status" id="newNodeOut">Not arrived yet.</div>
+    <table style="margin-top:12px">
+      <thead><tr><th>Method</th><th>Embedding for the new node</th></tr></thead>
+      <tbody>
+        <tr><td>GraphSAGE (the recipe)</td><td class="num" id="dwSage">waiting</td></tr>
+        <tr><td>DeepWalk (the lookup table)</td><td class="num" id="dwWalk">waiting</td></tr>
+      </tbody>
+    </table>
+    <p class="beats" style="margin-top:10px">DeepWalk's table has exactly 12 rows, one per training node. The new node is not in it, and the only fix is more random walks and more training with the new node present. The paper measured that cost: DeepWalk ran 100 to 500 times slower than GraphSAGE at test time on unseen nodes.</p>
+  </div>
+
+  <div class="card">
+    <h2>The paper's numbers, to have ready</h2>
+    <p class="beats">Three inductive node classification benchmarks, micro-averaged F1. Citation: 302,424 papers, six fields, train 2000 to 2004 and test on unseen 2005 papers. Reddit: 232,965 posts in 50 communities, average degree 492, train on the first 20 days of September 2014. PPI: protein interaction graphs, one per tissue, train on 20 whole graphs and test on 2 completely unseen graphs, 121 labels.</p>
+    <table>
+      <thead><tr><th>Method</th><th>Citation</th><th>Reddit</th><th>PPI</th></tr></thead>
+      <tbody>
+        <tr><td>Raw features</td><td class="num">0.575</td><td class="num">0.585</td><td class="num">0.422</td></tr>
+        <tr><td>DeepWalk + features</td><td class="num">0.701</td><td class="num">0.691</td><td class="num">cannot run</td></tr>
+        <tr><td>GraphSAGE-GCN</td><td class="num">0.772</td><td class="num">0.930</td><td class="num">0.500</td></tr>
+        <tr><td>GraphSAGE-mean</td><td class="num">0.820</td><td class="num">0.950</td><td class="num">0.598</td></tr>
+        <tr><td>GraphSAGE-LSTM</td><td class="num">0.832</td><td class="num">0.954</td><td class="num">0.612</td></tr>
+        <tr><td>GraphSAGE-pool</td><td class="num">0.839</td><td class="num">0.948</td><td class="num">0.600</td></tr>
+      </tbody>
+    </table>
+    <p class="beats" style="margin-top:10px">Supervised scores shown. Averaged across the three datasets, supervised GraphSAGE beat raw features by 51 percent in F1, and the new aggregators beat the GCN aggregator by 7.4 percent on average. Unsupervised GraphSAGE, trained with a random walk loss and no labels, stayed close behind the supervised version. Settings everywhere: K = 2, S1 = 25, S2 = 10.</p>
+  </div>
+
+  <div class="card">
+    <h2>Limitations, and the critique to know cold</h2>
+    <p class="beats"><b>Sampling cuts both ways.</b> A fixed sample makes batches cheap and predictable, but the embedding of the same node can wobble from draw to draw, and a neighbor that matters can simply not be drawn. The paper accepted that trade and showed accuracy holds up, with diminishing returns past its sample sizes.</p>
+    <p class="beats"><b>Features do the heavy lifting.</b> Induction works because a new node arrives carrying features the learned function can read. On a graph with no informative features, the recipe has much less to work with; the paper leans on structural features like node degree in that case. And two hops is a design choice, not a law: anything a task needs from further away than K hops is invisible to the embedding.</p>
+    <p class="beats"><b>The balanced answer.</b> GraphSAGE replaced "learn a vector for every node" with "learn how to build a vector for any node," and that one move is why embeddings could go into production systems where the graph changes every minute. Its aggregator comparison also set the terms for the graph neural networks that followed: the aggregator must respect the unordered nature of a neighborhood, and how you treat the node's own vector matters.</p>
+  </div>
+
+  <p class="foot">A small sketch, not a replication: the paper ran on graphs with hundreds of thousands of nodes and 300-number features; this lab uses 12 invented papers with 3 numbers each, the same toy model and the same weight matrices as the companion notebook (graphsage.ipynb). Everything runs on your device; no data leaves the page. Companion to Hamilton, Ying and Leskovec (2017), "Inductive Representation Learning on Large Graphs," NeurIPS 2017.</p>
+</div>
+
+<script src="core.js"></script>
+<script>
+const POS = [[150,90],[250,160],[170,250],[290,300],[90,190],[330,410],[560,90],[660,170],[540,250],[680,290],[610,390],[450,440]];
+const NEWPOS = [468, 205];
+const ALL = computeAll();
+const H1ALL = ALL.h1, ZALL = ALL.z;
+
+let target = 2;
+let S = 3;
+let aggKind = 'mean';
+let sample = null;      // drawn neighbor ids, in drawn order
+let neighVec = null;    // aggregated neighborhood vector for the target
+let h1Target = null;
+let newArrived = false;
+
+const fmt = v => '[' + v.map(x => x.toFixed(3)).join(' ') + ']';
+const $ = id => document.getElementById(id);
+
+function renderPlot() {
+  const svg = $('plot');
+  let s = '';
+  const allEdges = EDGES.concat(newArrived ? NEW_NODE.nbrs.map(u => [12, u]) : []);
+  const posOf = i => i === 12 ? NEWPOS : POS[i];
+  for (const [a, b] of allEdges) {
+    const hot = sample && ((a === target && sample.includes(b)) || (b === target && sample.includes(a)));
+    s += '<line x1="' + posOf(a)[0] + '" y1="' + posOf(a)[1] + '" x2="' + posOf(b)[0] + '" y2="' + posOf(b)[1] +
+      '" stroke="' + (hot ? 'var(--warn)' : 'var(--border)') + '" stroke-width="' + (hot ? 3 : 1.6) + '"/>';
+  }
+  const nodes = newArrived ? NAMES.concat([NEW_NODE.name]) : NAMES;
+  nodes.forEach((name, i) => {
+    const isNew = i === 12;
+    const lab = isNew ? NEW_NODE.label : LABELS[i];
+    const fill = isNew ? 'var(--new)' : lab === 0 ? 'var(--accent)' : 'var(--bio)';
+    const ring = i === target ? '<circle cx="' + posOf(i)[0] + '" cy="' + posOf(i)[1] + '" r="17" fill="none" stroke="var(--text)" stroke-width="2"/>' : '';
+    const sampled = sample && sample.includes(i) && i !== target
+      ? '<circle cx="' + posOf(i)[0] + '" cy="' + posOf(i)[1] + '" r="13" fill="none" stroke="var(--warn)" stroke-width="2.4"/>' : '';
+    s += '<g class="node" data-v="' + i + '">' + ring + sampled +
+      '<circle cx="' + posOf(i)[0] + '" cy="' + posOf(i)[1] + '" r="9" fill="' + fill + '"/>' +
+      '<text x="' + (posOf(i)[0] + 14) + '" y="' + (posOf(i)[1] + 4) + '" font-size="13.5" fill="var(--text)">' + name + '</text></g>';
+  });
+  svg.innerHTML = s;
+  svg.querySelectorAll('.node').forEach(g => {
+    g.addEventListener('click', () => {
+      const v = Number(g.getAttribute('data-v'));
+      if (v === 12) return;
+      target = v; sample = null; neighVec = null; h1Target = null;
+      $('sampleOut').textContent = 'Target changed. Draw a fresh sample.';
+      $('aggOut').textContent = 'Draw a sample in Step 1 first.';
+      $('layer1Out').textContent = 'Waiting for Step 2.';
+      $('layer2Out').textContent = 'Waiting for Step 3.';
+      $('layer1Btn').disabled = true; $('layer2Btn').disabled = true;
+      renderTarget(); renderPlot();
+    });
+  });
+}
+
+function renderTarget() {
+  $('targetOut').innerHTML = 'Target: <span class="big">' + NAMES[target] + '</span> (node ' + target + ', ' +
+    (LABELS[target] === 0 ? 'ML' : 'Bio') + '). Features ' + fmt(H0[target]) + '. Neighbors: ' +
+    NEIGHBORS[target].map(u => NAMES[u]).join(', ') + '.';
+}
+
+function drawSample() {
+  const rand = Math.random;
+  sample = S >= 99 ? NEIGHBORS[target].slice() : sampleNeighbors(NEIGHBORS[target], S, rand);
+  $('sampleOut').innerHTML = 'Full neighborhood has ' + NEIGHBORS[target].length + ' neighbors. Sampled ' +
+    sample.length + ': <span class="big">' + sample.map(u => NAMES[u]).join(', ') + '</span>. ' +
+    (S >= 99 ? 'Using all of them this time.' : 'The rest sit this round out. Draw again and the set changes; that wobble is the price of a fixed batch cost.');
+  neighVec = null; h1Target = null;
+  $('layer1Btn').disabled = true; $('layer2Btn').disabled = true;
+  $('layer1Out').textContent = 'Waiting for Step 2.';
+  $('layer2Out').textContent = 'Waiting for Step 3.';
+  renderAgg(); renderPlot();
+}
+
+function renderAgg() {
+  if (!sample) return;
+  const vecs = sample.map(u => H0[u]);
+  neighVec = aggregate(aggKind, vecs);
+  const label = aggKind === 'mean' ? 'Mean' : aggKind === 'pool' ? 'Pooling' : 'LSTM (stand-in)';
+  $('aggOut').innerHTML = label + ' of the sampled neighbors, in drawn order (' +
+    sample.map(u => NAMES[u]).join(' then ') + '):<br><span class="vec big">' + fmt(neighVec) + '</span>' +
+    (aggKind === 'lstm'
+      ? '<br>Now press Shuffle. The mean and pooling answers will not move; this one will, because position changes the weights. That is the symmetry problem in one click.'
+      : '<br>Press Shuffle: with ' + label + ', the answer does not move, because the order of an unordered set should not matter.');
+  $('layer1Btn').disabled = false;
+}
+
+$('drawSample').onclick = drawSample;
+document.querySelectorAll('.sbtn').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.sbtn').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); S = Number(b.getAttribute('data-s'));
+});
+document.querySelectorAll('.abtn').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.abtn').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); aggKind = b.getAttribute('data-a'); renderAgg();
+});
+$('shuffleBtn').onclick = () => {
+  if (!sample) { $('aggOut').textContent = 'Draw a sample in Step 1 first.'; return; }
+  for (let i = sample.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = sample[i]; sample[i] = sample[j]; sample[j] = t; }
+  renderAgg(); renderPlot();
+};
+
+$('layer1Btn').onclick = () => {
+  h1Target = sageUpdate(H0[target], sample.map(u => H0[u]), W1);
+  if (aggKind !== 'mean') {
+    // sageUpdate uses the mean internally; rebuild with the chosen aggregator for honesty.
+    const joined = H0[target].concat(neighVec);
+    h1Target = normalizeVec(reluVec(matVec(joined, W1)));
+  }
+  $('layer1Out').innerHTML = 'Concatenated [own | neighborhood]: <span class="vec">' + fmt(H0[target].concat(neighVec)) + '</span><br>' +
+    'After W1, ReLU, and normalizing, h1 for ' + NAMES[target] + ' is <span class="vec big">' + fmt(h1Target) + '</span>. ' +
+    'Compare the notebook: with the mean aggregator it lands in the same place, up to the fresh sample.';
+  $('layer2Btn').disabled = false;
+};
+
+$('layer2Btn').onclick = () => {
+  const rand = mulberry32(1000 + target);
+  const s2 = sampleNeighbors(NEIGHBORS[target], 2, rand);
+  const neighH1 = meanVec(s2.map(u => H1ALL[u]));
+  const z = normalizeVec(reluVec(matVec(h1Target.concat(neighH1), W2)));
+  const cML = centroid(ZALL, 0), cBio = centroid(ZALL, 1);
+  const dML = dist(z, cML), dBio = dist(z, cBio);
+  const pred = dBio < dML ? 1 : 0;
+  $('layer2Out').innerHTML = 'Hop 2 sampled ' + s2.map(u => NAMES[u]).join(' and ') + ' and averaged their h1 vectors.<br>' +
+    'Final embedding z: <span class="vec big">' + fmt(z) + '</span><br>' +
+    'Distance to the ML centroid: <span class="num">' + dML.toFixed(3) + '</span>. Distance to the Bio centroid: <span class="num">' + dBio.toFixed(3) + '</span>.<br>' +
+    'Classified as <span class="big">' + (pred === 0 ? 'ML' : 'Bio') + '</span>, and the true label is ' + (LABELS[target] === 0 ? 'ML' : 'Bio') + ': ' +
+    (pred === LABELS[target] ? 'the recipe got it right.' : 'the recipe missed this one; on the full 12-node run in the notebook it gets 11 of 12.');
+};
+
+$('newNodeBtn').onclick = () => {
+  newArrived = true;
+  const r = embedNewNode(H1ALL);
+  const cML = centroid(ZALL, 0), cBio = centroid(ZALL, 1);
+  const dML = dist(r.zn, cML), dBio = dist(r.zn, cBio);
+  const pred = dBio < dML ? 1 : 0;
+  renderPlot();
+  $('newNodeOut').innerHTML = 'Its embedding, built on arrival with the same recipe: <span class="vec big">' + fmt(r.zn) + '</span><br>' +
+    'Distance to the ML centroid: <span class="num">' + dML.toFixed(3) + '</span>. Distance to the Bio centroid: <span class="num">' + dBio.toFixed(3) + '</span>.<br>' +
+    'Classified as <span class="big">' + (pred === 0 ? 'ML' : 'Bio') + '</span>. Its own features leaned only slightly that way; the neighborhood, three Bio papers, settled it. Nothing was retrained.';
+  $('dwSage').textContent = fmt(r.zn) + ' (computed just now)';
+  $('dwWalk').textContent = 'no row in the table; the node did not exist at training time';
+  $('newNodeBtn').disabled = true;
+};
+
+renderTarget();
+renderPlot();
+</script>
+</body>
+</html>
