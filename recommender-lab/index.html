@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recommender Lab: Adomavicius and Tuzhilin 2005, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --warn: #b45309; --new: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --warn: #fbbf24; --new: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button.chipbtn { background: transparent; color: var(--text); border-color: var(--border); padding: 7px 13px; }
+  button.chipbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; line-height: 1.5; }
+  .status .big { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  td.hole { cursor: pointer; color: var(--warn); text-align: center; }
+  td.hole:hover { background: var(--surface2); }
+  td.sel { outline: 2px solid var(--warn); outline-offset: -2px; }
+  td.rate { text-align: center; }
+  .vec { font-variant-numeric: tabular-nums; font-size: 15.5px; line-height: 1.6; word-break: break-word; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Recommender Lab</h1>
+  <p class="sub">The Adomavicius and Tuzhilin (2005) survey, small enough to run in your browser. A recommender system only ever sees a few of the ratings in the table; its job is to estimate the missing ones well enough to point each user at what they would rate highest. The survey's three families are three answers to where that estimate comes from: <b>collaborative filtering</b> says from other people's ratings, <b>content-based</b> says from what the item is, and <b>hybrid</b> says from both. The table and the formulas here are the same ones as the companion notebook, so every number matches.</p>
+
+  <div class="card">
+    <h2>Four words to nail down first</h2>
+    <p class="beats"><b>Sparsity</b> is how empty the table is: here 23 of 30 entries are filled, and real systems are far emptier. <b>Memory-based</b> methods (the paper also says heuristic-based) compute each prediction from the stored ratings at the moment it is asked for; nothing is trained. <b>Model-based</b> methods learn a model from the data first, Bayesian networks, clustering, regression, and predict from the model. <b>Cold start</b> is what happens when a row or a column is completely empty: a new user or a new item, with no evidence to work from.</p>
+  </div>
+
+  <div class="card">
+    <h2>The toy table: 5 users, 6 movies</h2>
+    <p class="beats"><b>This is what we start with:</b> ratings from 1 to 5, and a dot wherever a user has not rated a movie. A dot is not a zero; it is a hole, and the holes are the job. Each movie also has genre flags (Action, Comedy, Drama) that only the content-based step will use. <b>Click any dot</b> to make that hole the target of the steps below. Ana and Steel Harbor is the worked example from the notebook.</p>
+    <div id="tableOut"></div>
+    <div class="status" id="targetOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 1: User-based collaborative filtering</h2>
+    <p class="beats"><b>This is what we do:</b> find the users whose taste matches the target user's, measured by the Pearson correlation over the movies both rated, then poll the ones who rated the target movie. The prediction starts from the target user's own average, and each voter contributes how far their rating of this movie sits from their own average, weighted by similarity. That is the paper's adjusted weighted sum. Watch Cara in the Ana example: her similarity is negative, so her low opinion pushes the prediction <i>up</i>.</p>
+    <div class="row"><button id="userBtn">Run user-based prediction</button></div>
+    <div class="status" id="userOut">Pick a hole in the table first.</div>
+  </div>
+
+  <div class="card">
+    <h2>Step 2: Item-based, the table turned sideways</h2>
+    <p class="beats"><b>This is what we do:</b> instead of similar people, find similar movies, a Pearson correlation between columns over the users who rated both, then average the target user's own ratings of the positively similar movies, weighted by similarity. Same family, different neighborhoods, usually a different number. The paper reports item-based methods matching or beating user-based quality while running cheaper, because movie similarities change more slowly than people's neighborhoods.</p>
+    <div class="row"><button id="itemBtn">Run item-based prediction</button></div>
+    <div class="status" id="itemOut">Pick a hole in the table first.</div>
+  </div>
+
+  <div class="card">
+    <h2>Step 3: Content-based, from what the movie is</h2>
+    <p class="beats"><b>This is what we do:</b> forget everyone else. Build the target user a profile from their own ratings: for each genre, the average of the ratings they gave movies carrying that genre. Then score the target movie by averaging the profile over the genres the movie has. No other user appears in this step. Its strength and its blindness are the same fact: it can only see the movie's description, never the crowd's reaction to it.</p>
+    <div class="row"><button id="contentBtn">Run content-based prediction</button></div>
+    <div class="status" id="contentOut">Pick a hole in the table first.</div>
+  </div>
+
+  <div class="card">
+    <h2>Step 4: Hybrid, both estimates at once</h2>
+    <p class="beats"><b>This is what we do:</b> the simplest combination in the paper's catalog of hybrid designs, a linear combination: average the user-based and content-based predictions. The paper lists four ways to hybridize, from combining separate predictions, as here, to one unifying model, and it is careful to say a hybrid is a design choice whose payoff is empirical, not a guaranteed win.</p>
+    <div class="row"><button id="hybridBtn">Run the hybrid</button></div>
+    <div class="status" id="hybridOut">Run Steps 1 and 3 first.</div>
+  </div>
+
+  <div class="card">
+    <h2>Cold start: the arrivals</h2>
+    <p class="beats"><b>This is what we start with:</b> two arrivals on the same morning. Frank, a new user who has rated nothing, and Deep Space, a new Action movie nobody has rated. <b>This is what we do:</b> try the methods on each arrival and watch which ones have anything to compute with. The paper calls these the new user problem and the new item problem, and its remedies are hybrids and smarter ways of asking for first ratings, not simply more data: other people's ratings cannot be correlated with an empty row.</p>
+    <div class="row">
+      <button id="frankBtn">A new user arrives</button>
+      <button id="deepBtn">A new movie arrives</button>
+    </div>
+    <div class="status" id="coldOut">No arrivals yet.</div>
+    <table style="margin-top:12px">
+      <thead><tr><th>Arrival</th><th>Collaborative filtering</th><th>Content-based</th></tr></thead>
+      <tbody>
+        <tr><td>Frank (new user)</td><td class="num" id="cfFrank">waiting</td><td class="num" id="cbFrank">waiting</td></tr>
+        <tr><td>Deep Space (new movie)</td><td class="num" id="cfDeep">waiting</td><td class="num" id="cbDeep">waiting</td></tr>
+      </tbody>
+    </table>
+    <p class="beats" style="margin-top:10px">Systems like MovieLens buy their way out of the new user hole by asking for a starter set of ratings; the paper's example is 20 movies, and its non-intrusiveness section weighs that cost against the accuracy it buys.</p>
+  </div>
+
+  <div class="card">
+    <h2>The paper's map, to have ready</h2>
+    <p class="beats">The survey classifies the field on two independent dimensions: by approach (content-based, collaborative, hybrid) and by technique (heuristic-based, meaning memory-based, or model-based). Its Table 2 crosses them into a 2 by 3 grid. Section 3 then argues the next generation needs more than better rating guesses.</p>
+    <table>
+      <thead><tr><th>Extension</th><th>What it adds</th></tr></thead>
+      <tbody>
+        <tr><td>Richer profiles</td><td>user and item profiles built from data mining rules, sequences, and signatures, feeding one general estimation function over ratings and profiles together</td></tr>
+        <tr><td>Context and multidimensionality</td><td>utility over User by Item by Time by Place by Company, not User by Item alone; a reduction-based approach filters ratings to the context, then runs a standard method</td></tr>
+        <tr><td>Multi-criteria ratings</td><td>separate scores per criterion, like Zagat's food, decor, and service, combined by Pareto optimality, weights, or constraints</td></tr>
+        <tr><td>Non-intrusiveness</td><td>implicit proxies such as time spent reading, and a cost-benefit answer to how many ratings to demand up front</td></tr>
+        <tr><td>Flexibility</td><td>a Recommendation Query Language so users state their own requests, plus aggregated recommendations for user segments</td></tr>
+        <tr><td>Better effectiveness measures</td><td>beyond coverage and accuracy, toward usefulness and business value such as return on investment and customer lifetime value</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Limitations, and the critique to know cold</h2>
+    <p class="beats"><b>Accuracy is not usefulness.</b> The standard measures compare predictions with ratings users chose to give, a skewed sample, and they reward obvious recommendations. The paper's example: suggesting milk and bread to a supermarket shopper scores high accuracy and zero help, because the shopper was buying them anyway.</p>
+    <p class="beats"><b>Each family fails somewhere different.</b> Content-based overspecializes, recommending only more of what the profile already likes, and needs describable content. Collaborative filtering handles any content but collapses on new users, new items, and sparse corners of the table, including users whose tastes are unusual, for whom no similar neighbor exists.</p>
+    <p class="beats"><b>The balanced answer.</b> This 2005 survey is the map the field still teaches from: three approaches, two technique families, and a research agenda, context, multiple criteria, less intrusion, flexibility, and honest effectiveness measures, that reads like a preview of the two decades after it. Its own closing list of uncovered issues, explainability, trustworthiness, scalability, and privacy, aged just as well.</p>
+  </div>
+
+  <p class="foot">A small sketch, not a replication: the paper surveys systems with millions of users and items; this lab uses 5 invented users and 6 movies, the same toy table and the same formulas as the companion notebook (recommenders.ipynb). Everything runs on your device; no data leaves the page. Companion to Adomavicius and Tuzhilin (2005), "Toward the Next Generation of Recommender Systems," IEEE Transactions on Knowledge and Data Engineering.</p>
+</div>
+
+<script src="core.js"></script>
+<script>
+let target = { u: 0, j: 3 };   // Ana, Steel Harbor: the notebook's worked example
+let userRes = null, contentRes = null;
+const fmt = x => x === null || x === undefined ? 'none' : (x >= 0 ? '+' : '') + x.toFixed(3);
+const f2 = x => x.toFixed(2);
+const $ = id => document.getElementById(id);
+
+function renderTable() {
+  let s = '<table><thead><tr><th></th>' + MOVIES.map(m => '<th>' + m + '</th>').join('') + '</tr></thead><tbody>';
+  R.forEach((row, u) => {
+    s += '<tr><th>' + USERS[u] + '</th>';
+    row.forEach((x, j) => {
+      if (x === null) s += '<td class="hole' + (target.u === u && target.j === j ? ' sel' : '') + '" data-u="' + u + '" data-j="' + j + '">.</td>';
+      else s += '<td class="rate">' + x + '</td>';
+    });
+    s += '</tr>';
+  });
+  s += '</tbody></table>';
+  s += '<p class="beats" style="margin-top:8px">Genres: ' + MOVIES.map((m, j) => m + ' (' + GENRE_NAMES.filter((_, g) => GENRES[j][g] === 1).join(' + ') + ')').join('; ') + '.</p>';
+  $('tableOut').innerHTML = s;
+  document.querySelectorAll('td.hole').forEach(td => td.addEventListener('click', () => {
+    target = { u: Number(td.getAttribute('data-u')), j: Number(td.getAttribute('data-j')) };
+    userRes = null; contentRes = null;
+    $('userOut').textContent = 'Ready. Run the prediction.';
+    $('itemOut').textContent = 'Ready. Run the prediction.';
+    $('contentOut').textContent = 'Ready. Run the prediction.';
+    $('hybridOut').textContent = 'Run Steps 1 and 3 first.';
+    renderTable(); renderTarget();
+  }));
+}
+function renderTarget() {
+  const fc = filledCount(R);
+  $('targetOut').innerHTML = 'Target: <span class="big">' + USERS[target.u] + '</span> and <span class="big">' + MOVIES[target.j] + '</span>, a hole in the table. ' +
+    'The table holds ' + fc.filled + ' ratings in ' + fc.total + ' cells, so ' + (fc.total - fc.filled) + ' holes (' +
+    Math.round(100 * (fc.total - fc.filled) / fc.total) + ' percent) are waiting to be estimated.';
+}
+
+$('userBtn').onclick = () => {
+  userRes = userPredict(R, target.u, target.j);
+  if (!userRes) { $('userOut').textContent = 'No prediction: nobody who rated this movie can be compared with ' + USERS[target.u] + '. That silence is sparsity, live.'; return; }
+  let s = 'Similarities (Pearson) and votes for ' + MOVIES[target.j] + ':<br>';
+  for (const t of userRes.terms) {
+    s += USERS[t.user] + ': similarity <span class="num">' + fmt(t.sim) + '</span>, rated it <span class="num">' + t.rating + '</span>, their average <span class="num">' + f2(t.mean) + '</span>, deviation <span class="num">' + fmt(t.dev) + '</span>, contribution <span class="num">' + fmt(t.contrib) + '</span><br>';
+  }
+  s += USERS[target.u] + "'s own average is <span class='num'>" + f2(userRes.base) + '</span>. Prediction: ' + f2(userRes.base) + ' + (' + fmt(userRes.num) + ') / ' + f2(userRes.den) +
+    ' = <span class="big">' + f2(userRes.pred) + '</span>.' +
+    (target.u === 0 && target.j === 3 ? ' The notebook walks this exact arithmetic by hand.' : '');
+  $('userOut').innerHTML = s;
+};
+
+$('itemBtn').onclick = () => {
+  const r = itemPredict(R, target.u, target.j);
+  let s = 'How similar is ' + MOVIES[target.j] + ' to the movies ' + USERS[target.u] + ' rated?<br>';
+  for (const t of r.terms) {
+    s += MOVIES[t.item] + ': similarity <span class="num">' + fmt(t.sim) + '</span>, ' + USERS[target.u] + ' rated it <span class="num">' + t.rating + '</span>' + (t.used ? '' : ' (not used: only positively similar movies vote)') + '<br>';
+  }
+  s += r.pred === null ? 'No positively similar movie has a rating from ' + USERS[target.u] + ', so item-based has no prediction here.'
+    : 'Weighted average of the positively similar movies: <span class="big">' + f2(r.pred) + '</span>.' +
+      (userRes ? ' User-based said ' + f2(userRes.pred) + '. Same table, same hole, different evidence.' : '');
+  $('itemOut').innerHTML = s;
+};
+
+$('contentBtn').onclick = () => {
+  contentRes = contentPredict(R, target.u, target.j);
+  const prof = genreProfile(R, target.u);
+  let s = USERS[target.u] + "'s genre profile, from their own ratings only: " +
+    GENRE_NAMES.map((g, i) => g + ' <span class="num">' + (prof[i] === null ? 'no evidence' : f2(prof[i])) + '</span>').join(', ') + '.<br>';
+  s += MOVIES[target.j] + ' is ' + GENRE_NAMES.filter((_, g) => GENRES[target.j][g] === 1).join(' and ') + '. ';
+  s += contentRes === null ? 'None of its genres appear in ' + USERS[target.u] + "'s history, so content-based has no prediction."
+    : 'Averaging the profile over those genres: <span class="big">' + f2(contentRes.pred) + '</span>.' +
+      (userRes ? ' User-based said ' + f2(userRes.pred) + '; content sees the description, collaborative hears the crowd.' : '');
+  $('contentOut').innerHTML = s;
+};
+
+$('hybridBtn').onclick = () => {
+  if (!userRes || !contentRes) { $('hybridOut').textContent = 'Run Steps 1 and 3 first, so the hybrid has both ingredients.'; return; }
+  $('hybridOut').innerHTML = 'Linear combination of the two predictions: (' + f2(userRes.pred) + ' + ' + f2(contentRes.pred) + ') / 2 = <span class="big">' +
+    f2((userRes.pred + contentRes.pred) / 2) + '</span>. One number, built half from the crowd and half from the content.';
+};
+
+$('frankBtn').onclick = () => {
+  const frank = [null, null, null, null, null, null];
+  const sim = pearsonSim(R[0], frank);
+  $('cfFrank').textContent = 'nothing to compute: his row is empty, every similarity is undefined';
+  $('cbFrank').textContent = 'nothing to compute: a profile needs ratings he has not given';
+  $('coldOut').innerHTML = 'Frank has arrived. Pearson similarity between Ana and Frank: <span class="big">' + (sim === null ? 'undefined' : sim) + '</span>, because the co-rated set is empty. ' +
+    'Both families are stuck, and a million more ratings from the existing five users would not help him at all. This is the new user problem, and it is why systems ask newcomers for a starter set of ratings.';
+};
+$('deepBtn').onclick = () => {
+  const cp = contentPredict(R, 0, null, null, [1, 0, 0]);
+  $('cfDeep').textContent = 'nothing to compute: no ratings, so no voters and no item neighbors';
+  $('cbDeep').textContent = 'works on day one: it only needs the genre flags';
+  $('coldOut').innerHTML = 'Deep Space has arrived, an Action movie with an empty column. Collaborative filtering cannot place it anywhere. Content-based can: Ana\'s Action score is <span class="big">' +
+    f2(cp.profile[0]) + '</span>, so for Ana the prediction is <span class="big">' + f2(cp.pred) + '</span> before anyone on Earth has rated it. That asymmetry is the standard argument for hybrid systems.';
+};
+
+renderTable();
+renderTarget();
+</script>
+</body>
+</html>
