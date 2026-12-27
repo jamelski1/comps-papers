@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deep Learning Lab: LeCun, Bengio and Hinton 2015, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --warn: #b45309; --new: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --warn: #fbbf24; --new: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; line-height: 1.5; }
+  .status .big { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  svg.plot { width: 100%; height: auto; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13.5px; color: var(--muted); margin-top: 8px; }
+  .legend .sw { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .vec { font-variant-numeric: tabular-nums; font-size: 15.5px; line-height: 1.6; word-break: break-word; }
+  .split { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+  .split > div { flex: 1 1 300px; min-width: 280px; }
+  canvas.boundary { width: 100%; max-width: 360px; height: auto; display: block; border: 1px solid var(--border); border-radius: 8px; }
+  .gridwrap { display: flex; flex-wrap: wrap; gap: 22px; align-items: flex-start; margin: 10px 0; }
+  .gridbox { text-align: center; }
+  .gridbox .cap { color: var(--muted); font-size: 13.5px; margin-top: 6px; }
+  .grid { display: grid; gap: 3px; }
+  .cell { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center;
+    border: 1px solid var(--border); border-radius: 5px; font-variant-numeric: tabular-nums; font-size: 15px;
+    background: var(--surface2); color: var(--text); }
+  .cell.bright { background: var(--accent); color: #fff; }
+  .cell.hot { background: var(--warn); color: #fff; }
+  .cell.patch { outline: 3px solid var(--warn); outline-offset: -3px; }
+  button.cell { padding: 0; font-family: inherit; cursor: pointer; }
+  button.cell.sel { outline: 3px solid var(--accent); outline-offset: -3px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Deep Learning Lab</h1>
+  <p class="sub">The LeCun, Bengio and Hinton (2015) idea, small enough to run in your browser. Instead of hand designing the features a classifier works from, stack simple nonlinear layers and train the whole stack end to end with <b>backpropagation</b>, so each layer learns a <b>representation</b> a little more abstract than the one below it. Below, a 2-input, 3-hidden-unit, 1-output network learns XOR, a problem no straight line can solve, and one convolution filter patrols a tiny image. The network, the starting weights, and the image are the same ones as the companion notebook, so every number matches: loss 0.7560 at the start, 0.0028 after 2000 epochs.</p>
+
+  <div class="card">
+    <h2>Four words to nail down first</h2>
+    <p class="beats">A <b>layer</b> is a set of units that all read the output of the layer below and each compute a weighted sum followed by a nonlinear function. A <b>representation</b> is the list of numbers a layer produces for one input, its redescription of that input; the paper's claim is that a good representation makes the final decision easy. The <b>loss</b> is one number for how wrong the predictions are. The <b>gradient</b> lists, for every weight, how much the loss would rise if that weight were nudged up a tiny amount, and <b>backpropagation</b> is the chain rule organized layer by layer to compute that gradient for the whole stack at once.</p>
+  </div>
+
+  <div class="card">
+    <h2>The toy network: 2 inputs, 3 hidden units, 1 output, learning XOR</h2>
+    <p class="beats"><b>This is what we start with:</b> four examples, and the answer is 1 exactly when the two inputs differ. The 1s sit at opposite corners, (0, 1) and (1, 0), so no straight line separates them from the 0s. <b>This is what we do:</b> let the hidden layer redescribe each input as 3 activations, the representation, and learn that redescription by gradient descent. Line thickness shows weight size; blue is positive, amber is negative. The starting weights are small and all different, because identical hidden units would receive identical gradients and stay identical forever.</p>
+    <svg class="plot" id="net" viewBox="0 0 840 380" role="img" aria-label="The 2-3-1 toy network with its weights"></svg>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--accent)"></span>positive weight</span>
+      <span><span class="sw" style="background:var(--warn)"></span>negative weight</span>
+      <span>labels on the lines are the current weights; biases sit under the hidden and output units</span>
+    </div>
+    <div id="predOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>Train it: backpropagation, epoch by epoch</h2>
+    <p class="beats"><b>This is what we do:</b> each epoch computes the gradient on all 4 examples by the chain rule, error derivative at the output is prediction minus target, each weight's gradient is the activation below it times the error above it, then every weight moves a learning-rate-sized step, 0.5, against its gradient. The paper's stochastic gradient descent does the same on small batches of a few examples; with only 4 examples we use the full batch so the numbers match the notebook exactly. <b>Press Train</b> and watch the loss fall, the weights grow, and the decision boundary bend: blue regions predict 1, pale regions predict 0, and the four XOR points are marked.</p>
+    <div class="row">
+      <button id="trainBtn">Train</button>
+      <button class="secondary" id="step1Btn">Step 1 epoch</button>
+      <button class="secondary" id="step100Btn">Step 100 epochs</button>
+      <button class="secondary" id="resetBtn">Reset</button>
+    </div>
+    <div class="status" id="trainOut"></div>
+    <div class="split">
+      <div>
+        <svg class="plot" id="lossCurve" viewBox="0 0 400 260" role="img" aria-label="Loss curve over epochs"></svg>
+        <div class="legend"><span>loss by epoch, log scale; the long flat start is the network finding its representation</span></div>
+      </div>
+      <div>
+        <canvas class="boundary" id="boundary" width="360" height="360"></canvas>
+        <div class="legend"><span>decision boundary over the input space; dots are the four XOR examples, filled for target 1</span></div>
+      </div>
+    </div>
+    <div class="status" id="gradOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>Convolution: one filter patrolling a tiny image</h2>
+    <p class="beats"><b>This is what we start with:</b> a 6 by 6 image with a bright block in the top right, and one 3 by 3 filter, -1 down the left column, 0 in the middle, +1 down the right: a vertical edge detector. <b>This is what we do:</b> slide the filter over every position it fits, multiply the patch under it element by element, and sum. The grid of answers is the <b>feature map</b>, where in the image the pattern was found. The same 9 weights are reused at all 16 positions; that is <b>shared weights</b>, one of the paper's four ConvNet ideas, with local connections, pooling, and many layers. Then ReLU switches off negative responses, and 2 by 2 <b>max pooling</b> keeps only the strongest response in each block, so the exact position of an edge inside its block stops mattering. In a trained ConvNet the filter weights are learned by backpropagation; here they are set by hand so you can check the arithmetic. <b>Click any feature map cell</b> to see its patch and its sum.</p>
+    <div class="row">
+      <button id="convBtn">Run the convolution</button>
+      <button class="secondary" id="poolBtn" disabled>Apply ReLU and max pooling</button>
+    </div>
+    <div class="gridwrap">
+      <div class="gridbox"><div class="grid" id="imageGrid"></div><div class="cap">image, 1 is bright</div></div>
+      <div class="gridbox"><div class="grid" id="filterGrid"></div><div class="cap">vertical edge filter</div></div>
+      <div class="gridbox"><div class="grid" id="mapGrid"></div><div class="cap">feature map, click a cell</div></div>
+      <div class="gridbox"><div class="grid" id="poolGrid"></div><div class="cap">after 2 by 2 max pooling</div></div>
+    </div>
+    <div class="status" id="convOut">The filter has not run yet. In the notebook, the patch at row 0, column 1 gives 3: each row contributes -0 + 0 + 1.</div>
+  </div>
+
+  <div class="card">
+    <h2>The numbers to have ready</h2>
+    <p class="beats">ImageNet 2012: about a million images, 1,000 classes, deep convolutional networks almost halving the error rates of the best competing approaches, on GPUs, ReLUs, dropout, and data augmentation. The architectures the paper cites have 10 to 20 layers of ReLUs, hundreds of millions of weights, and billions of connections. A ConvNet document reader was reading over 10 percent of all United States cheques by the late 1990s, and speech systems built this way were in Android phones by 2012. In this lab's toy: loss 0.7560 at the start, worse than the 0.6931 of always guessing, and 0.0028 after 2000 epochs. The feature map above is the notebook's: rows [0, 3, 3, 0], [0, 2, 2, 0], [0, 1, 1, 0], [0, 0, 0, 0], pooling to [[3, 3], [1, 1]].</p>
+  </div>
+
+  <p class="foot">Companion to deep-learning.ipynb on the lecun branch: same network, same starting weights, same image, gradients derived by hand with no autograd and no external dependencies. Paper: Yann LeCun, Yoshua Bengio and Geoffrey Hinton, "Deep Learning," Nature 521, 28 May 2015, paper 12 on the comps reading list.</p>
+</div>
+
+<script>
+// Deep Learning Lab core: LeCun, Bengio and Hinton (2015) in miniature.
+// The same toy network, the same starting weights, and the same image grid as
+// the companion notebook (deep-learning.ipynb), so every number matches: a
+// 2-input, 3-hidden-unit, 1-output network learning XOR, trained by full batch
+// gradient descent at learning rate 0.5, plus one convolution filter over a
+// 6 by 6 grid with ReLU and 2 by 2 max pooling. Gradients are derived by hand
+// (the chain rule), no autograd. Plain JavaScript, no dependencies. Works in
+// the browser and in Node for testing.
+
+// XOR: the output is 1 exactly when the two inputs differ. No straight line
+// separates the 1s from the 0s in the input space, which is the whole point:
+// the hidden layer has to learn a representation where a line does work.
+const X = [[0, 0], [0, 1], [1, 0], [1, 1]];
+const Y = [0, 1, 1, 0];
+
+// Fixed starting weights, identical to the notebook. They are small and, just
+// as important, different from each other: if two hidden units started with
+// identical weights they would receive identical gradients and stay identical
+// forever, and the network would really have one hidden unit.
+const W1_INIT = [[0.8, -0.5, 0.3], [-0.4, 0.9, -0.7]]; // W1[i][j]: input i to hidden j
+const B1_INIT = [0.1, -0.2, 0.05];
+const W2_INIT = [0.7, -0.6, 0.5];                     // W2[j]: hidden j to output
+const B2_INIT = -0.1;
+const LEARNING_RATE = 0.5;
+const TRAIN_EPOCHS = 2000;
+
+function initialState() {
+  return {
+    W1: W1_INIT.map(row => row.slice()),
+    b1: B1_INIT.slice(),
+    W2: W2_INIT.slice(),
+    b2: B2_INIT,
+    epoch: 0,
+  };
+}
+
+function sigmoid(z) { return 1 / (1 + Math.exp(-z)); }
+
+// Forward pass for one input [x1, x2]. Returns the hidden pre-activations z1,
+// the hidden activations h (the learned representation), the output
+// pre-activation z2, and the prediction p, a probability that the answer is 1.
+function forward(state, x) {
+  const z1 = [0, 1, 2].map(j => x[0] * state.W1[0][j] + x[1] * state.W1[1][j] + state.b1[j]);
+  const h = z1.map(v => Math.tanh(v));
+  const z2 = h[0] * state.W2[0] + h[1] * state.W2[1] + h[2] * state.W2[2] + state.b2;
+  return { z1, h, z2, p: sigmoid(z2) };
+}
+
+function predictions(state) { return X.map(x => forward(state, x).p); }
+
+// Binary cross entropy, averaged over the 4 examples. It punishes confident
+// wrong answers heavily: predicting 0.99 when the target is 0 costs far more
+// than predicting 0.6.
+function loss(state) {
+  let total = 0;
+  for (let n = 0; n < X.length; n++) {
+    const p = forward(state, X[n]).p;
+    total += -(Y[n] * Math.log(p) + (1 - Y[n]) * Math.log(1 - p));
+  }
+  return total / X.length;
+}
+
+// Backpropagation, by hand. For binary cross entropy with a sigmoid output,
+// the error derivative at the output simplifies to dz2 = (p - y) / N. Each
+// output weight's gradient is the hidden activation below it times dz2. The
+// error then flows back through W2 to the hidden units, where multiplying by
+// (1 - h^2), the derivative of tanh, converts it to dz1, and each input
+// weight's gradient is the input below it times dz1. Gradients accumulate
+// (sum) over the 4 examples; dz2 already carries the 1/N.
+function gradients(state) {
+  const gW1 = [[0, 0, 0], [0, 0, 0]];
+  const gb1 = [0, 0, 0];
+  const gW2 = [0, 0, 0];
+  let gb2 = 0;
+  for (let n = 0; n < X.length; n++) {
+    const { h, p } = forward(state, X[n]);
+    const dz2 = (p - Y[n]) / X.length;
+    for (let j = 0; j < 3; j++) gW2[j] += h[j] * dz2;
+    gb2 += dz2;
+    for (let j = 0; j < 3; j++) {
+      const dz1 = dz2 * state.W2[j] * (1 - h[j] * h[j]);
+      gW1[0][j] += X[n][0] * dz1;
+      gW1[1][j] += X[n][1] * dz1;
+      gb1[j] += dz1;
+    }
+  }
+  return { gW1, gb1, gW2, gb2 };
+}
+
+// One epoch of full batch gradient descent: compute the gradient on all 4
+// examples, then move every parameter a learning-rate-sized step against it.
+// The paper's stochastic gradient descent does the same on small batches.
+function trainEpoch(state, lr) {
+  const g = gradients(state);
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) state.W1[i][j] -= lr * g.gW1[i][j];
+  for (let j = 0; j < 3; j++) { state.b1[j] -= lr * g.gb1[j]; state.W2[j] -= lr * g.gW2[j]; }
+  state.b2 -= lr * g.gb2;
+  state.epoch += 1;
+  return state;
+}
+
+function trainEpochs(state, n, lr) {
+  for (let e = 0; e < n; e++) trainEpoch(state, lr);
+  return state;
+}
+
+// ---- Convolution demo: the same grid and filter as the notebook ----
+// A 6 by 6 image with a bright block in the top right. The filter is a
+// vertical edge detector: -1 down the left column, 0 in the middle, +1 down
+// the right, so it answers strongly where brightness jumps from dark on the
+// left to bright on the right, and stays silent on flat regions.
+const IMAGE = [
+  [0, 0, 0, 1, 1, 1],
+  [0, 0, 0, 1, 1, 1],
+  [0, 0, 0, 1, 1, 1],
+  [0, 0, 0, 0, 0, 0],
+  [0, 0, 0, 0, 0, 0],
+  [0, 0, 0, 0, 0, 0],
+];
+const FILTER = [[-1, 0, 1], [-1, 0, 1], [-1, 0, 1]];
+
+// Slide the 3 by 3 filter over every position it fits (4 by 4 positions on a
+// 6 by 6 image). At each position, multiply the patch by the filter element
+// by element and sum. The same 9 weights are reused at every position: that
+// is shared weights, one of the paper's four ConvNet ideas.
+function convolve(image, filter) {
+  const out = [];
+  for (let r = 0; r + filter.length <= image.length; r++) {
+    const row = [];
+    for (let c = 0; c + filter[0].length <= image[0].length; c++) {
+      let s = 0;
+      for (let i = 0; i < filter.length; i++)
+        for (let j = 0; j < filter[0].length; j++) s += image[r + i][c + j] * filter[i][j];
+      row.push(s);
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+function reluGrid(grid) { return grid.map(row => row.map(v => Math.max(0, v))); }
+
+// 2 by 2 max pooling with stride 2: each disjoint 2 by 2 block of the feature
+// map collapses to its maximum. The map shrinks, and the exact position of a
+// feature inside its block stops mattering, which is invariance to small
+// shifts.
+function maxPool2(grid) {
+  const out = [];
+  for (let r = 0; r + 1 < grid.length; r += 2) {
+    const row = [];
+    for (let c = 0; c + 1 < grid[0].length; c += 2)
+      row.push(Math.max(grid[r][c], grid[r][c + 1], grid[r + 1][c], grid[r + 1][c + 1]));
+    out.push(row);
+  }
+  return out;
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { X, Y, W1_INIT, B1_INIT, W2_INIT, B2_INIT, LEARNING_RATE, TRAIN_EPOCHS,
+    IMAGE, FILTER, initialState, sigmoid, forward, predictions, loss, gradients,
+    trainEpoch, trainEpochs, convolve, reluGrid, maxPool2 };
+}
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = (v, d) => (v >= 0 ? '+' : '') + v.toFixed(d === undefined ? 2 : d);
+
+let state = initialState();
+let history = [{ epoch: 0, loss: loss(state) }];
+let timer = null;
+
+const INPUT_POS = [[130, 110], [130, 270]];
+const HIDDEN_POS = [[420, 70], [420, 190], [420, 310]];
+const OUTPUT_POS = [710, 190];
+
+function renderNetwork() {
+  const parts = [];
+  const line = (a, b, w) => {
+    const color = w >= 0 ? 'var(--accent)' : 'var(--warn)';
+    const width = 1 + Math.min(6, Math.abs(w) * 1.4);
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    parts.push('<line x1="' + a[0] + '" y1="' + a[1] + '" x2="' + b[0] + '" y2="' + b[1] +
+      '" stroke="' + color + '" stroke-width="' + width.toFixed(1) + '" opacity="0.75"/>');
+    parts.push('<text x="' + mx + '" y="' + (my - 5) + '" text-anchor="middle" font-size="14" fill="var(--muted)">' + fmt(w) + '</text>');
+  };
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) line(INPUT_POS[i], HIDDEN_POS[j], state.W1[i][j]);
+  for (let j = 0; j < 3; j++) line(HIDDEN_POS[j], OUTPUT_POS, state.W2[j]);
+  const node = (pos, label, sub) => {
+    parts.push('<circle cx="' + pos[0] + '" cy="' + pos[1] + '" r="30" fill="var(--surface2)" stroke="var(--border)" stroke-width="2"/>');
+    parts.push('<text x="' + pos[0] + '" y="' + (pos[1] + 5) + '" text-anchor="middle" font-size="16" fill="var(--text)">' + label + '</text>');
+    if (sub) parts.push('<text x="' + pos[0] + '" y="' + (pos[1] + 50) + '" text-anchor="middle" font-size="13" fill="var(--muted)">' + sub + '</text>');
+  };
+  node(INPUT_POS[0], 'x1'); node(INPUT_POS[1], 'x2');
+  for (let j = 0; j < 3; j++) node(HIDDEN_POS[j], 'h' + (j + 1), 'bias ' + fmt(state.b1[j]));
+  node(OUTPUT_POS, 'p', 'bias ' + fmt(state.b2));
+  parts.push('<text x="130" y="30" text-anchor="middle" font-size="14" fill="var(--muted)">inputs</text>');
+  parts.push('<text x="420" y="30" text-anchor="middle" font-size="14" fill="var(--muted)">hidden layer, tanh: the representation</text>');
+  parts.push('<text x="710" y="30" text-anchor="middle" font-size="14" fill="var(--muted)">output, sigmoid</text>');
+  $('net').innerHTML = parts.join('');
+}
+
+function renderPredictions() {
+  const ps = predictions(state);
+  let html = '<table><tr><th>example</th><th>target</th><th>prediction</th><th>representation h</th></tr>';
+  for (let n = 0; n < 4; n++) {
+    const h = forward(state, X[n]).h;
+    html += '<tr><td class="num">(' + X[n][0] + ', ' + X[n][1] + ')</td><td class="num">' + Y[n] +
+      '</td><td class="num big">' + ps[n].toFixed(4) + '</td><td class="vec">[' +
+      h.map(v => fmt(v, 3)).join(', ') + ']</td></tr>';
+  }
+  $('predOut').innerHTML = html + '</table>';
+}
+
+function renderLossCurve() {
+  const W = 400, H = 260, padL = 44, padB = 30, padT = 12, padR = 10;
+  const x = e => padL + (W - padL - padR) * e / TRAIN_EPOCHS;
+  const y = l => padT + (H - padT - padB) * (0 - Math.log10(Math.max(l, 1e-3))) / 3;
+  const parts = [];
+  for (const l of [1, 0.1, 0.01, 0.001]) {
+    parts.push('<line x1="' + padL + '" y1="' + y(l) + '" x2="' + (W - padR) + '" y2="' + y(l) + '" stroke="var(--border)"/>');
+    parts.push('<text x="' + (padL - 6) + '" y="' + (y(l) + 4) + '" text-anchor="end" font-size="12" fill="var(--muted)">' + l + '</text>');
+  }
+  for (const e of [0, 500, 1000, 1500, 2000])
+    parts.push('<text x="' + x(e) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="12" fill="var(--muted)">' + e + '</text>');
+  const pts = history.map(h => x(h.epoch).toFixed(1) + ',' + y(h.loss).toFixed(1)).join(' ');
+  parts.push('<polyline points="' + pts + '" fill="none" stroke="var(--accent)" stroke-width="2.5"/>');
+  const last = history[history.length - 1];
+  parts.push('<circle cx="' + x(last.epoch) + '" cy="' + y(last.loss) + '" r="4" fill="var(--accent)"/>');
+  $('lossCurve').innerHTML = parts.join('');
+}
+
+function renderBoundary() {
+  const cv = $('boundary'), ctx = cv.getContext('2d');
+  const S = cv.width, lo = -0.25, hi = 1.25, cells = 72, cs = S / cells;
+  for (let gy = 0; gy < cells; gy++) {
+    for (let gx = 0; gx < cells; gx++) {
+      const x1 = lo + (hi - lo) * (gx + 0.5) / cells;
+      const x2 = hi - (hi - lo) * (gy + 0.5) / cells;
+      const p = forward(state, [x1, x2]).p;
+      ctx.fillStyle = 'rgba(37, 99, 235, ' + (0.06 + 0.8 * p).toFixed(3) + ')';
+      ctx.fillRect(gx * cs, gy * cs, cs + 1, cs + 1);
+    }
+  }
+  for (let n = 0; n < 4; n++) {
+    const px = (X[n][0] - lo) / (hi - lo) * S;
+    const py = (hi - X[n][1]) / (hi - lo) * S;
+    ctx.beginPath(); ctx.arc(px, py, 11, 0, 2 * Math.PI);
+    ctx.fillStyle = Y[n] ? '#b45309' : '#ffffff'; ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = '#1d1a16'; ctx.stroke();
+    ctx.fillStyle = Y[n] ? '#ffffff' : '#1d1a16';
+    ctx.font = 'bold 13px Georgia'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(Y[n]), px, py);
+  }
+}
+
+function renderTrain() {
+  const l = loss(state);
+  $('trainOut').innerHTML = 'Epoch <span class="big">' + state.epoch + '</span> of ' + TRAIN_EPOCHS +
+    '. Loss <span class="big">' + l.toFixed(4) + '</span>' +
+    (state.epoch === 0 ? ' (worse than the 0.6931 of always guessing 0.5).' :
+     state.epoch >= TRAIN_EPOCHS ? '. That is the notebook\'s final loss, 0.0028: the representation is learned and every prediction is nearly exact.' :
+     '. Keep going: the boundary bends once the hidden units specialize.');
+  const g = gradients(state);
+  $('gradOut').innerHTML = 'Current gradient for the output weights, dL/dW2: <span class="vec">[' +
+    g.gW2.map(v => fmt(v, 4)).join(', ') + ']</span>. ' +
+    (state.epoch === 0 ? 'The first entry, +0.0711, is the notebook\'s Step 3 number: W2[0] moves from +0.7000 to +0.6645 in the first update.' :
+     'As the loss falls the gradients shrink with it; that shrinking is convergence, and through many layers or time steps it is also the vanishing gradient problem.');
+}
+
+function renderAll() { renderNetwork(); renderPredictions(); renderLossCurve(); renderBoundary(); renderTrain(); }
+
+function advance(n) {
+  n = Math.min(n, TRAIN_EPOCHS - state.epoch);
+  for (let i = 0; i < n; i++) {
+    trainEpoch(state, LEARNING_RATE);
+    if (state.epoch % 10 === 0 || state.epoch === TRAIN_EPOCHS)
+      history.push({ epoch: state.epoch, loss: loss(state) });
+  }
+  renderAll();
+  if (state.epoch >= TRAIN_EPOCHS) stopTraining();
+}
+
+function stopTraining() {
+  if (timer) { clearInterval(timer); timer = null; }
+  $('trainBtn').textContent = state.epoch >= TRAIN_EPOCHS ? 'Trained' : 'Train';
+  $('trainBtn').disabled = state.epoch >= TRAIN_EPOCHS;
+}
+
+$('trainBtn').onclick = () => {
+  if (timer) { stopTraining(); return; }
+  $('trainBtn').textContent = 'Pause';
+  timer = setInterval(() => advance(10), 40);
+};
+$('step1Btn').onclick = () => { stopTraining(); advance(1); };
+$('step100Btn').onclick = () => { stopTraining(); advance(100); };
+$('resetBtn').onclick = () => {
+  stopTraining();
+  state = initialState();
+  history = [{ epoch: 0, loss: loss(state) }];
+  $('trainBtn').textContent = 'Train';
+  $('trainBtn').disabled = false;
+  renderAll();
+};
+
+// ---- Convolution demo ----
+let featureMap = null;
+function gridHTML(grid, cls, clickable) {
+  const cols = grid[0].length;
+  let html = '';
+  for (let r = 0; r < grid.length; r++)
+    for (let c = 0; c < cols; c++) {
+      const v = grid[r][c];
+      const tag = clickable ? 'button' : 'div';
+      html += '<' + tag + ' class="cell ' + (cls ? cls(v, r, c) : '') + '"' +
+        (clickable ? ' data-r="' + r + '" data-c="' + c + '"' : '') + '>' + v + '</' + tag + '>';
+    }
+  return { html, cols };
+}
+function setGrid(id, grid, cls, clickable) {
+  const el = $(id);
+  if (!grid) { el.innerHTML = ''; el.style.gridTemplateColumns = ''; return; }
+  const g = gridHTML(grid, cls, clickable);
+  el.style.gridTemplateColumns = 'repeat(' + g.cols + ', 40px)';
+  el.innerHTML = g.html;
+}
+function renderImage(patchR, patchC) {
+  setGrid('imageGrid', IMAGE, (v, r, c) => {
+    let cls = v ? 'bright' : '';
+    if (patchR !== undefined && r >= patchR && r < patchR + 3 && c >= patchC && c < patchC + 3) cls += ' patch';
+    return cls;
+  }, false);
+}
+renderImage();
+setGrid('filterGrid', FILTER, v => v > 0 ? 'bright' : (v < 0 ? 'hot' : ''), false);
+setGrid('mapGrid', [[ '?', '?', '?', '?' ], [ '?', '?', '?', '?' ], [ '?', '?', '?', '?' ], [ '?', '?', '?', '?' ]], () => '', false);
+setGrid('poolGrid', [[ '?', '?' ], [ '?', '?' ]], () => '', false);
+
+function selectCell(r, c) {
+  renderImage(r, c);
+  document.querySelectorAll('#mapGrid .cell').forEach(el =>
+    el.classList.toggle('sel', +el.dataset.r === r && +el.dataset.c === c));
+  const rows = [];
+  for (let i = 0; i < 3; i++) {
+    const terms = [];
+    for (let j = 0; j < 3; j++) terms.push(IMAGE[r + i][c + j] + 'x(' + fmt(FILTER[i][j], 0) + ')');
+    rows.push(terms.join(' + '));
+  }
+  $('convOut').innerHTML = 'Patch at row ' + r + ', column ' + c + ' (outlined in the image): ' +
+    '<span class="vec">' + rows.join(' &nbsp;|&nbsp; ') + ' = <span class="big">' + featureMap[r][c] + '</span></span>. ' +
+    (featureMap[r][c] === 3 ? 'Full strength: dark on the left, bright on the right, exactly the edge this filter detects.' :
+     featureMap[r][c] === 0 ? 'Silent: this patch has no dark to bright vertical edge, either flat or the edge has slid past.' :
+     'Partial strength: the patch catches only part of the bright block\'s edge.');
+}
+
+$('convBtn').onclick = () => {
+  featureMap = convolve(IMAGE, FILTER);
+  setGrid('mapGrid', featureMap, v => v >= 3 ? 'hot' : (v > 0 ? 'bright' : ''), true);
+  document.querySelectorAll('#mapGrid .cell').forEach(el =>
+    el.onclick = () => selectCell(+el.dataset.r, +el.dataset.c));
+  $('poolBtn').disabled = false;
+  selectCell(0, 1);
+};
+
+$('poolBtn').onclick = () => {
+  const pooled = maxPool2(reluGrid(featureMap));
+  setGrid('poolGrid', pooled, v => v >= 3 ? 'hot' : (v > 0 ? 'bright' : ''), false);
+  $('convOut').innerHTML = 'ReLU changed nothing here, since this map had no negative responses; an edge of the opposite polarity, bright to dark, would have answered -3 and been switched off. Max pooling kept the strongest response in each 2 by 2 block: <span class="vec big">[[3, 3], [1, 1]]</span>, the notebook\'s numbers. The map shrank from 4 by 4 to 2 by 2, and exactly where inside a block the edge sat no longer matters. That is invariance, bought by throwing position away.';
+};
+
+renderAll();
+</script>
+</body>
+</html>
