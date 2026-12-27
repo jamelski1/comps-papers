@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Word2Vec Lab: Mikolov et al. 2013, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --warn: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --warn: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); }
+  button.chipbtn { background: transparent; color: var(--text); border-color: var(--border); padding: 7px 13px; }
+  button.chipbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  select { font-family: inherit; font-size: 15px; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+  input[type=range] { accent-color: var(--accent); }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; line-height: 1.5; }
+  .status .big { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  svg.plot { width: 100%; height: auto; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13.5px; color: var(--muted); margin-top: 8px; }
+  .legend .sw { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .vec { font-variant-numeric: tabular-nums; font-size: 15.5px; line-height: 1.6; word-break: break-word; }
+  svg .node { cursor: pointer; }
+  .corpus { font-size: 14.5px; line-height: 1.7; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Word2Vec Lab</h1>
+  <p class="sub">The Mikolov et al. (2013) idea, small enough to run in your browser. Train a simple model to tell real neighboring word pairs from random noise pairs, and the word vectors it learns as a by-product place similar words near each other and store relationships like king to queen as directions. The corpus, the seed, and the trained embeddings below are the same ones as the companion notebook, so every number here matches the notebook exactly.</p>
+
+  <div class="card">
+    <h2>Three terms to nail down first</h2>
+    <p class="beats">An <b>embedding</b> is a short list of learned numbers standing in for a word, so words that behave alike get similar lists. A <b>context window</b> is how many words on each side of a center word count as its neighbors; the toy uses 2, the paper's skip-gram reached up to 10. <b>Negative sampling</b> is the training shortcut from the follow-up paper: instead of scoring every word in the vocabulary, answer a few yes-or-no questions, yes for the real neighbor and no for k randomly drawn noise words. And keep the two architectures straight: <b>skip-gram</b> predicts the context from the center word, <b>CBOW</b> averages the context and predicts the center.</p>
+  </div>
+
+  <div class="card">
+    <h2>The toy corpus: 20 sentences, 25 words</h2>
+    <p class="beats"><b>This is what we start with:</b> hand-written sentences with visible structure. Royal words keep royal company, family words keep family company, animal words keep animal company, and male and female words appear in near-identical contexts except for he and she and their partners. That parallel structure is what lets an analogy emerge. The real model learned the same kind of structure from about 6 billion words of Google News text.</p>
+    <p class="corpus" id="corpusOut"></p>
+  </div>
+
+  <div class="card">
+    <h2>The learned space, flattened to two dimensions</h2>
+    <p class="beats"><b>This is what we have:</b> one 10-number embedding per word, trained only on the question "is this pair real." The plot projects those 10 numbers down to the two directions of greatest spread (PCA), the same trick the follow-up paper used for its country and capital figure. <b>Click any word</b> to see its nearest neighbors by cosine, the paper's similarity measure: direction only, length ignored.</p>
+    <svg class="plot" id="plot" viewBox="0 0 840 520" role="img" aria-label="Scatter plot of the 25 word embeddings projected to two dimensions"></svg>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--accent)"></span>royal words</span>
+      <span><span class="sw" style="background:var(--accent2)"></span>family words</span>
+      <span><span class="sw" style="background:var(--warn)"></span>animal words</span>
+    </div>
+    <div class="status" id="neighborOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>The analogy playground: a minus b plus c</h2>
+    <p class="beats"><b>This is what we do:</b> the famous arithmetic. Compute the vector for a, subtract b, add c, and rank every other word by cosine to the result, excluding the three input words, exactly as the paper scores its 19,544 analogy questions. Try the presets first, then break it: pick three animal words, or mix groups, and watch the answers get meaningless. The geometry only knows the company words keep.</p>
+    <div class="row">
+      <button class="chipbtn preset" data-a="king" data-b="man" data-c="woman">king - man + woman</button>
+      <button class="chipbtn preset" data-a="father" data-b="man" data-c="woman">father - man + woman</button>
+      <button class="chipbtn preset" data-a="prince" data-b="boy" data-c="girl">prince - boy + girl</button>
+    </div>
+    <div class="row">
+      <select id="selA" aria-label="word a"></select><span>minus</span>
+      <select id="selB" aria-label="word b"></select><span>plus</span>
+      <select id="selC" aria-label="word c"></select>
+      <button id="analogyBtn">Compute</button>
+    </div>
+    <div class="status" id="analogyOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>Why negative sampling: price the two questions</h2>
+    <p class="beats"><b>This is what we start with:</b> the follow-up paper's scale, a vocabulary of 692,000 words and 300-number vectors. Full softmax scores every vocabulary word for every training pair. Negative sampling asks k + 1 yes-or-no questions instead. Move k and watch the cost. The paper found k between 5 and 20 useful for small datasets and 2 to 5 enough for large ones, with noise words drawn from the unigram distribution raised to the 3/4 power.</p>
+    <div class="row">
+      <span>Negative samples k:</span>
+      <input type="range" id="kRange" min="1" max="20" value="5">
+      <span class="num" id="kVal">5</span>
+    </div>
+    <div class="status" id="costOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>The paper's numbers, to have ready</h2>
+    <p class="beats">Analogy accuracy on the 19,544-question semantic and syntactic test set, exact nearest-neighbor match only. The 640-dimensional row is the head-to-head on 320 million words; the 1000-dimensional row is full-scale distributed training on 6 billion words of Google News.</p>
+    <table>
+      <thead><tr><th>Model</th><th>Semantic</th><th>Syntactic</th><th>Total</th><th>Training cost</th></tr></thead>
+      <tbody>
+        <tr><td>CBOW, 640-d</td><td class="num">24%</td><td class="num">64%</td><td class="num">-</td><td class="num">320M words</td></tr>
+        <tr><td>Skip-gram, 640-d</td><td class="num">55%</td><td class="num">59%</td><td class="num">-</td><td class="num">320M words</td></tr>
+        <tr><td>CBOW, 1000-d</td><td class="num">57.3%</td><td class="num">68.9%</td><td class="num">63.7%</td><td class="num">2 days x 140 cores</td></tr>
+        <tr><td>Skip-gram, 1000-d</td><td class="num">66.1%</td><td class="num">65.1%</td><td class="num">65.6%</td><td class="num">2.5 days x 125 cores</td></tr>
+        <tr><td>NNLM, 100-d</td><td class="num">34.2%</td><td class="num">64.5%</td><td class="num">50.8%</td><td class="num">14 days x 180 cores</td></tr>
+      </tbody>
+    </table>
+    <p class="beats" style="margin-top:10px">From the follow-up paper, 1 billion words, 692K vocabulary, 300 dimensions, with frequent-word subsampling: negative sampling with k = 5 scored 60 percent total in 14 minutes, k = 15 scored 61 percent in 36 minutes, and hierarchical softmax scored 55 percent in 21 minutes. Without subsampling, k = 15 took 97 minutes for the same 61 percent. Skip-gram wins semantics, CBOW wins syntax and speed, and both crush the older neural models because deleting the hidden layer let them train on far more data.</p>
+  </div>
+
+  <div class="card">
+    <h2>Limitations, and the critique to know cold</h2>
+    <p class="beats"><b>One static vector per word.</b> "Bank" the river edge and "bank" the financial institution share a single averaged vector, word order is discarded by design, and a word never seen in training has no vector at all. It is a lookup table over a fixed vocabulary.</p>
+    <p class="beats"><b>The geometry absorbs the corpus, bias included.</b> The same man-to-woman direction that makes the analogy work also encodes whatever stereotypes the training text contained. That is paper 4 on this list, Bolukbasi et al. on debiasing word embeddings, read from the other side.</p>
+    <p class="beats"><b>The balanced answer.</b> Word2vec proved that distributional training, predict a word's company, produces geometry rich enough to do arithmetic with, at a cost low enough to use billions of words. BERT, paper 2 on this list, kept the distributional idea and made the representation a function of the surrounding sentence instead of a stored row, fixing the sense and order problems at far higher cost.</p>
+  </div>
+
+  <p class="foot">A small sketch, not a replication: the paper trained 300 to 1000-number vectors on billions of words; this lab uses 25 invented-corpus words with 10 numbers each, the same toy model and the same trained embeddings as the companion notebook (word2vec.ipynb). Everything runs on your device; no data leaves the page. Companion to Mikolov, Chen, Corrado and Dean (2013), "Efficient Estimation of Word Representations in Vector Space," and the follow-up "Distributed Representations of Words and Phrases and their Compositionality."</p>
+</div>
+
+<script>
+// Word2Vec Lab core: Mikolov et al. (2013) skip-gram with negative sampling
+// on a toy corpus. The corpus, the seed, and the trained embeddings are the
+// same ones as the companion notebook (word2vec.ipynb): 20 hand-written
+// sentences, a 25-word vocabulary, 10-number embeddings, seed 3, window 2,
+// k = 5 negative samples. The embeddings below are the notebook's final
+// vectors, rounded to 6 decimals. Plain JavaScript, no dependencies.
+// Works in the browser and in Node for testing.
+
+const SENTENCES = [
+  "king man crown royal he",
+  "queen woman crown royal she",
+  "prince boy crown royal he",
+  "princess girl crown royal she",
+  "father man home family he son",
+  "mother woman home family she daughter",
+  "son boy home family he father",
+  "daughter girl home family she mother",
+  "dog puppy bark pet",
+  "cat kitten meow pet",
+  "pet puppy dog bark",
+  "pet kitten cat meow",
+  "king queen crown royal",
+  "man woman home family",
+  "boy girl home family",
+  "prince princess crown royal",
+  "father mother home family",
+  "son daughter home family",
+  "dog cat pet home",
+  "puppy kitten pet home"
+];
+const WORDS = ["bark", "boy", "cat", "crown", "daughter", "dog", "family", "father", "girl", "he", "home", "king", "kitten", "man", "meow", "mother", "pet", "prince", "princess", "puppy", "queen", "royal", "she", "son", "woman"];
+// A rough grouping, only for coloring the scatter plot.
+const GROUPS = {"bark": "animal", "boy": "family", "cat": "animal", "crown": "royal", "daughter": "family", "dog": "animal", "family": "family", "father": "family", "girl": "family", "he": "family", "home": "family", "king": "royal", "kitten": "animal", "man": "family", "meow": "animal", "mother": "family", "pet": "animal", "prince": "royal", "princess": "royal", "puppy": "animal", "queen": "royal", "royal": "royal", "she": "family", "son": "family", "woman": "family"};
+// Final embedding for each word, in WORDS order. During training each word
+// has two vectors, one for when it is the center word and one for when it is
+// the context word; the notebook averages the two, and so does this lab.
+const EMBEDDINGS = [
+  [0.470901, -0.432164, 0.176796, -0.259031, 0.374449, 0.283997, -0.951863, -0.581396, 1.020332, 0.933836],
+  [0.262809, -0.056437, 0.036523, 0.119973, -0.169497, -0.267122, 0.348989, -0.235713, -0.365931, -0.311570],
+  [-0.292514, 0.244161, 0.461237, 0.584270, 0.830985, 0.242196, -0.335650, 0.408548, 0.781494, 0.755526],
+  [0.614922, 0.737974, -0.437043, 0.432332, -0.968756, -0.291815, -0.343691, 0.420372, -0.646301, -0.909618],
+  [-0.374228, -0.372762, 0.185968, -0.422291, 0.533300, -0.141814, 0.875739, -0.486431, -0.547383, -0.036822],
+  [0.128833, -0.187919, -0.317793, 0.132194, 0.514573, -0.064190, -0.821432, -0.423861, 1.159096, 0.799629],
+  [-0.605017, -0.716136, 0.139815, -0.432685, -0.021944, -0.348807, 0.940690, -0.208724, -0.858004, 0.001627],
+  [-0.338417, -0.671398, 0.028744, -0.675240, -0.208773, -0.275309, 0.642283, 0.123819, -0.461814, -0.148568],
+  [0.321067, -0.036850, 0.219693, 0.108216, -0.193949, -0.179898, 0.488603, -0.883046, -0.311168, -0.345291],
+  [-0.058248, -0.475458, -0.447798, 0.175343, -0.648932, -0.532090, 0.650544, 0.172414, -0.267751, -0.264100],
+  [-0.676781, -0.470937, 0.311664, -0.421362, 0.400852, 0.007144, 0.580861, 0.007473, -0.546517, 0.528455],
+  [0.568907, 0.761956, -0.318179, -0.285596, -0.671348, 0.222622, -0.350701, 0.266779, -0.113442, -0.929244],
+  [-0.622882, 0.297036, 0.148865, 0.556597, 0.862564, 0.190000, -0.599179, 0.386685, 0.892430, 0.723806],
+  [0.139933, 0.121046, 0.248084, -0.484979, -0.252501, 0.137727, 0.255791, 0.301323, -0.498191, -0.566437],
+  [-0.285576, 0.567916, 0.462954, 0.609389, 0.715229, 0.180571, -0.575606, 0.612002, 0.938166, 0.478322],
+  [-0.363231, -0.644056, 0.486193, -0.440487, -0.010868, 0.199462, 0.777026, 0.318396, -0.522264, -0.117621],
+  [-0.174455, 0.006768, 0.039123, 0.365934, 0.825509, 0.441444, -0.995647, 0.097312, 1.052266, 0.792599],
+  [0.734625, 0.633330, 0.186020, 0.186358, -0.221990, 0.148402, -0.056059, 0.049872, -0.234724, -0.076847],
+  [0.985904, 0.658439, -0.090092, 0.398994, -0.527292, -0.048743, -0.186522, -0.066606, -0.226462, -0.296787],
+  [-0.040582, -0.080880, -0.449002, -0.279010, 0.604793, 0.199947, -0.947454, -0.440658, 1.233596, 0.653390],
+  [0.602186, 0.751817, -0.069033, -0.016407, -0.778251, 0.302952, -0.206152, 0.713405, -0.372325, -0.530238],
+  [0.312038, 0.351055, -0.352815, 0.620082, -0.952118, -0.362302, 0.004066, 0.287311, -0.386086, -0.771354],
+  [-0.492702, -0.260367, -0.346357, 0.145599, -0.365550, -0.206089, 0.566371, -0.066241, -0.344973, -0.313215],
+  [-0.482853, -0.590882, -0.367225, -0.302701, -0.008478, -0.379758, 0.648346, -0.319224, -0.586936, 0.028133],
+  [0.115157, 0.047828, 0.641299, -0.156367, -0.290515, 0.120576, 0.451767, 0.696776, -0.900295, -0.242911]
+];
+const INDEX = {};
+WORDS.forEach((w, i) => { INDEX[w] = i; });
+
+function dot(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
+function vecLength(a) { return Math.sqrt(dot(a, a)); }
+function cosine(a, b) { return dot(a, b) / (vecLength(a) * vecLength(b)); }
+
+// Rank every word by cosine similarity to a query vector, skipping excluded
+// words. Returns [{word, score}, ...] best first.
+function rankByVector(query, exclude) {
+  const skip = new Set(exclude || []);
+  return WORDS
+    .map((word, i) => ({ word, score: cosine(query, EMBEDDINGS[i]) }))
+    .filter(r => !skip.has(r.word))
+    .sort((x, y) => y.score - x.score);
+}
+function neighbors(word, n) {
+  return rankByVector(EMBEDDINGS[INDEX[word]], [word]).slice(0, n || 5);
+}
+// The analogy a - b + c, with the three input words excluded from the
+// search, exactly as the paper scores it.
+function analogy(a, b, c, n) {
+  const q = EMBEDDINGS[INDEX[a]].map((x, i) =>
+    x - EMBEDDINGS[INDEX[b]][i] + EMBEDDINGS[INDEX[c]][i]);
+  return rankByVector(q, [a, b, c]).slice(0, n || 5);
+}
+
+// Project the 10-number embeddings down to 2 numbers for the scatter plot,
+// using PCA: find the direction of greatest spread, then the next one at
+// right angles to it, by power iteration. Deterministic, sign fixed so the
+// largest component of each direction is positive.
+function pca2() {
+  const d = EMBEDDINGS[0].length;
+  const mean = new Array(d).fill(0);
+  EMBEDDINGS.forEach(v => v.forEach((x, i) => { mean[i] += x / EMBEDDINGS.length; }));
+  const X = EMBEDDINGS.map(v => v.map((x, i) => x - mean[i]));
+  function topDirection(deflate) {
+    let v = new Array(d).fill(0).map((_, i) => (i === 0 ? 1 : 0.1));
+    for (let iter = 0; iter < 200; iter++) {
+      const scores = X.map(row => dot(row, v));
+      const next = new Array(d).fill(0);
+      X.forEach((row, r) => row.forEach((x, i) => { next[i] += x * scores[r]; }));
+      if (deflate) {
+        const overlap = dot(next, deflate);
+        for (let i = 0; i < d; i++) next[i] -= overlap * deflate[i];
+      }
+      const len = vecLength(next);
+      v = next.map(x => x / len);
+    }
+    const biggest = v.reduce((m, x) => Math.abs(x) > Math.abs(m) ? x : m, 0);
+    return biggest < 0 ? v.map(x => -x) : v;
+  }
+  const pc1 = topDirection(null);
+  const pc2 = topDirection(pc1);
+  return X.map(row => [dot(row, pc1), dot(row, pc2)]);
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { SENTENCES, WORDS, GROUPS, EMBEDDINGS, INDEX,
+    dot, cosine, rankByVector, neighbors, analogy, pca2 };
+}
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const COLORS = { royal: 'var(--accent)', family: 'var(--accent2)', animal: 'var(--warn)' };
+let selected = 'king';
+
+$('corpusOut').textContent = SENTENCES.join('  ·  ');
+
+function renderPlot() {
+  const pts = pca2();
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
+  const px = x => 70 + (x - minX) / (maxX - minX) * 700;
+  const py = y => 460 - (y - minY) / (maxY - minY) * 400;
+  let s = '';
+  WORDS.forEach((word, i) => {
+    const ring = word === selected
+      ? '<circle cx="' + px(pts[i][0]) + '" cy="' + py(pts[i][1]) + '" r="15" fill="none" stroke="var(--text)" stroke-width="2"/>' : '';
+    s += '<g class="node" data-w="' + word + '">' + ring +
+      '<circle cx="' + px(pts[i][0]) + '" cy="' + py(pts[i][1]) + '" r="8" fill="' + COLORS[GROUPS[word]] + '"/>' +
+      '<text x="' + (px(pts[i][0]) + 12) + '" y="' + (py(pts[i][1]) + 4) + '" font-size="14" fill="var(--text)">' + word + '</text></g>';
+  });
+  $('plot').innerHTML = s;
+  $('plot').querySelectorAll('.node').forEach(g => {
+    g.addEventListener('click', () => { selected = g.getAttribute('data-w'); renderPlot(); renderNeighbors(); });
+  });
+}
+
+function renderNeighbors() {
+  const rows = neighbors(selected, 5)
+    .map(r => r.word + ' (' + r.score.toFixed(3) + ')').join(', ');
+  $('neighborOut').innerHTML = 'Nearest neighbors of <span class="big">' + selected + '</span> by cosine: ' + rows +
+    '.<br><span class="vec">embedding: [' + EMBEDDINGS[INDEX[selected]].map(x => x.toFixed(3)).join(' ') + ']</span>';
+}
+
+function fillSelect(id, value) {
+  $(id).innerHTML = WORDS.map(w =>
+    '<option value="' + w + '"' + (w === value ? ' selected' : '') + '>' + w + '</option>').join('');
+}
+fillSelect('selA', 'king'); fillSelect('selB', 'man'); fillSelect('selC', 'woman');
+
+function runAnalogy() {
+  const a = $('selA').value, b = $('selB').value, c = $('selC').value;
+  const rows = analogy(a, b, c, 5);
+  $('analogyOut').innerHTML = '<span class="big">' + a + ' - ' + b + ' + ' + c + '</span> lands nearest to ' +
+    '<span class="big">' + rows[0].word + '</span> (cosine ' + rows[0].score.toFixed(3) + '). ' +
+    'Full ranking: ' + rows.map(r => r.word + ' (' + r.score.toFixed(3) + ')').join(', ') + '.';
+}
+$('analogyBtn').onclick = runAnalogy;
+document.querySelectorAll('.preset').forEach(btn => {
+  btn.onclick = () => {
+    fillSelect('selA', btn.dataset.a); fillSelect('selB', btn.dataset.b); fillSelect('selC', btn.dataset.c);
+    runAnalogy();
+  };
+});
+
+function renderCost() {
+  const k = Number($('kRange').value);
+  $('kVal').textContent = k;
+  const softmax = 692000 * 300, neg = (k + 1) * 300;
+  $('costOut').innerHTML = 'Full softmax, one pair: <span class="big">' + softmax.toLocaleString() +
+    ' multiply-adds</span>. Negative sampling with k = ' + k + ': <span class="big">' +
+    neg.toLocaleString() + ' multiply-adds</span>, about ' +
+    Math.round(softmax / neg).toLocaleString() + ' times cheaper per pair. ' +
+    'What it gives up is a calibrated probability model; what it keeps is the vectors.';
+}
+$('kRange').oninput = renderCost;
+
+renderPlot();
+renderNeighbors();
+runAnalogy();
+renderCost();
+</script>
+</body>
+</html>
