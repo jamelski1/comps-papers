@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maximum Entropy Lab: Berger, Della Pietra and Della Pietra 1996, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --warn: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --warn: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; line-height: 1.5; }
+  .status .big { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  .slider-row { display: grid; grid-template-columns: 240px 1fr 70px; gap: 12px; align-items: center; margin: 10px 0; font-size: 15px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .bar-row { display: grid; grid-template-columns: 240px 1fr 150px; gap: 12px; align-items: center; margin: 12px 0; font-size: 14.5px; }
+  .bar-track { position: relative; height: 26px; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; }
+  .bar-emp { position: absolute; left: 0; top: 2px; height: 9px; background: var(--warn); border-radius: 3px; }
+  .bar-mod { position: absolute; left: 0; bottom: 2px; height: 9px; background: var(--accent); border-radius: 3px; }
+  .bar-pred { position: absolute; left: 0; top: 3px; height: 18px; background: var(--accent2); border-radius: 4px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13.5px; color: var(--muted); margin-top: 8px; }
+  .legend .sw { display: inline-block; width: 14px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+  @media (max-width: 640px) {
+    .slider-row, .bar-row { grid-template-columns: 1fr; gap: 4px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Maximum Entropy Lab</h1>
+  <p class="sub">The Berger, Della Pietra and Della Pietra (1996) idea, small enough to run in your browser. Among all distributions that agree with the feature averages in the training data, pick the most uniform one. That choice is a log-linear model, p(y|x) proportional to exp(sum of lambda_i f_i(x, y)), and training moves the weights until the model's feature averages match the data's. The 12 examples and three features below are the same ones as the companion notebook, so the numbers match: empirical expectations 0.500, 0.333, 0.333; trained weights 0, log 3, log 3.</p>
+
+  <div class="card">
+    <h2>Four words to nail down first</h2>
+    <p class="beats"><b>Entropy</b> measures how spread out a distribution is, in bits: 0 for a sure thing, 1 bit for a fair coin, the maximum for two answers. A <b>feature</b> is a yes-or-no question about a context and a candidate answer together. An <b>expectation</b> is a feature's average, over the data (empirical) or under the model's probabilities (model). A <b>constraint</b> is the demand that those two averages be equal. The paper keeps feature and constraint separate: a function versus an equation about its expected value.</p>
+  </div>
+
+  <div class="card">
+    <h2>The toy data: 12 translations of "in"</h2>
+    <p class="beats"><b>This is what we start with:</b> 12 examples. Each context has two clues: a time word nearby (weeks, month), favoring <b>pendant</b>, and a place word nearby (house, city), favoring <b>dans</b>. Time only: pendant wins 3 to 1. Place only: dans wins 3 to 1. Neither clue or both: 1 to 1.</p>
+    <div id="dataOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 1: The features and the facts they must reproduce</h2>
+    <p class="beats"><b>This is what we have:</b> three features. f0 asks "is the answer dans". f1 asks "is the answer pendant with a time clue". f2 asks "is the answer dans with a place clue". Each feature's empirical expectation, how often it fired in the 12 examples, becomes one constraint. The bars below compare empirical (top, amber) against model (bottom, blue) expectations at the current weights. At the uniform start, all weights zero, f1 and f2 fall short: 0.250 against 0.333.</p>
+    <div id="barsOut"></div>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--warn)"></span>empirical expectation (the data)</span>
+      <span><span class="sw" style="background:var(--accent)"></span>model expectation (current weights)</span>
+    </div>
+    <div class="status" id="gapOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 2: Move the weights, or let training move them</h2>
+    <p class="beats"><b>This is what we do:</b> adjust one weight lambda per feature. Drag the sliders and watch the bars, the predictions, and the entropy respond live. Or press Train: gradient ascent adds the gap, empirical minus model expectation, to each weight, 300 steps at learning rate 1.0, exactly as in the notebook. That gap is the gradient of the log-likelihood, so closing the constraints and maximizing the likelihood are the same motion. The paper's own algorithm is Improved Iterative Scaling, its generalization of generalized iterative scaling (GIS); it reaches the same optimum.</p>
+    <div id="slidersOut"></div>
+    <div class="row">
+      <button id="trainBtn">Train 300 steps</button>
+      <button class="secondary" id="stepBtn">Take 10 steps</button>
+      <button class="secondary" id="resetBtn">Reset to uniform</button>
+    </div>
+    <div class="status" id="trainOut">Weights are all zero: the uniform model, p(dans) = 0.50 in every context, entropy 1.0000 bits.</div>
+  </div>
+
+  <div class="card">
+    <h2>Step 3: Predictions and entropy</h2>
+    <p class="beats"><b>This is what this is:</b> the model's p(dans) for each kind of context, and its conditional entropy averaged over the training contexts. Training trades uniformity for agreement with the facts: entropy falls from 1 bit to about 0.874 bits, and no further, because the finished model is the most uniform one that still obeys all three constraints. At the optimum the weights are 0, log 3, log 3, and the predictions are 0.25, 0.75, 0.50, 0.50, exactly the statistics the constraints demanded and uniform everywhere else.</p>
+    <div id="predOut"></div>
+    <div class="status" id="entropyOut"></div>
+  </div>
+
+  <p class="foot">Everything runs on your device; no data leaves the page. Companion to Berger, Della Pietra and Della Pietra (1996), "A Maximum Entropy Approach to Natural Language Processing," Computational Linguistics 22(1). In the paper the same machinery, with features selected greedily by approximate likelihood gain and growth stopped on held-out data, predicts French translations from a six-word context window inside IBM's Candide system, segments sentences (overtraining at about 40 features), and reorders NOUN de NOUN phrases (358 constraints, 70.2 to 80.4 percent accuracy).</p>
+</div>
+
+<script>
+// Maximum Entropy Lab core: Berger, Della Pietra and Della Pietra (1996) on a
+// toy translation problem. The same 12 examples and the same three features as
+// the companion notebook (maximum-entropy.ipynb), so the numbers match exactly:
+// empirical expectations 0.500, 1/3, 1/3; trained weights 0, log 3, log 3;
+// conditional entropy falls from 1 bit to about 0.874 bits. Plain JavaScript,
+// no dependencies. Works in the browser and in Node for testing.
+
+// Each example: a context x (two yes-or-no clues about the words near "in")
+// and the answer y the expert chose. y = 1 means dans, y = 0 means pendant.
+// time = 1 when a time word (weeks, month, year) is nearby, which favors
+// pendant ("in three weeks"). place = 1 when a place word (house, city) is
+// nearby, which favors dans ("in the house").
+const EXAMPLES = [
+  { time: 1, place: 0, y: 0 }, { time: 1, place: 0, y: 0 },
+  { time: 1, place: 0, y: 0 }, { time: 1, place: 0, y: 1 },
+  { time: 0, place: 1, y: 1 }, { time: 0, place: 1, y: 1 },
+  { time: 0, place: 1, y: 1 }, { time: 0, place: 1, y: 0 },
+  { time: 0, place: 0, y: 1 }, { time: 0, place: 0, y: 0 },
+  { time: 1, place: 1, y: 1 }, { time: 1, place: 1, y: 0 },
+];
+
+// The three features. A feature is a yes-or-no question about the context and
+// a candidate answer together, f(x, y) in {0, 1}, exactly as in the paper.
+const FEATURE_NAMES = [
+  "f0: y = dans",
+  "f1: y = pendant and time word nearby",
+  "f2: y = dans and place word nearby",
+];
+
+function features(x, y) {
+  return [
+    y === 1 ? 1 : 0,
+    (y === 0 && x.time === 1) ? 1 : 0,
+    (y === 1 && x.place === 1) ? 1 : 0,
+  ];
+}
+
+// Empirical expectation of each feature: its average over the training data,
+// how often it actually fired. Here: [0.5, 1/3, 1/3].
+function empiricalExpectations() {
+  const out = [0, 0, 0];
+  for (const ex of EXAMPLES) {
+    const f = features(ex, ex.y);
+    for (let i = 0; i < 3; i++) out[i] += f[i] / EXAMPLES.length;
+  }
+  return out;
+}
+
+// The log-linear model: p(y|x) is proportional to exp(sum_i lambda_i f_i(x,y)).
+// Returns [p(pendant|x), p(dans|x)].
+function probs(x, lam) {
+  const score = [0, 1].map(y => {
+    const f = features(x, y);
+    return lam[0] * f[0] + lam[1] * f[1] + lam[2] * f[2];
+  });
+  const m = Math.max(score[0], score[1]);
+  const e0 = Math.exp(score[0] - m), e1 = Math.exp(score[1] - m);
+  return [e0 / (e0 + e1), e1 / (e0 + e1)];
+}
+
+// Model expectation of each feature: the same average as the empirical one,
+// but with each example's answer weighted by the model's probabilities
+// instead of the observed answer. A constraint holds when the two match.
+function modelExpectations(lam) {
+  const out = [0, 0, 0];
+  for (const ex of EXAMPLES) {
+    const p = probs(ex, lam);
+    for (const y of [0, 1]) {
+      const f = features(ex, y);
+      for (let i = 0; i < 3; i++) out[i] += p[y] * f[i] / EXAMPLES.length;
+    }
+  }
+  return out;
+}
+
+// Average log-likelihood per example, in bits. The paper reports L(p) in bits
+// per event, and feature selection is driven by gains in this number.
+function logLikelihoodBits(lam) {
+  let s = 0;
+  for (const ex of EXAMPLES) s += Math.log2(probs(ex, lam)[ex.y]);
+  return s / EXAMPLES.length;
+}
+
+// Conditional entropy H(p) in bits, averaged over the training contexts:
+// -sum_x freq(x) sum_y p(y|x) log2 p(y|x). 1 bit at the uniform start.
+function conditionalEntropyBits(lam) {
+  let s = 0;
+  for (const ex of EXAMPLES) {
+    for (const p of probs(ex, lam)) if (p > 0) s -= p * Math.log2(p);
+  }
+  return s / EXAMPLES.length;
+}
+
+// One gradient-ascent step. The gradient of the log-likelihood with respect
+// to lambda_i is exactly empirical expectation minus model expectation, so a
+// step moves every weight toward closing its constraint gap.
+function gradientStep(lam, lr) {
+  const emp = empiricalExpectations();
+  const mod = modelExpectations(lam);
+  return lam.map((w, i) => w + lr * (emp[i] - mod[i]));
+}
+
+// Train from the uniform model (all weights zero), as in the notebook:
+// learning rate 1.0, 300 steps. Lands on [0, log 3, log 3].
+function train(steps, lr) {
+  let lam = [0, 0, 0];
+  const n = steps === undefined ? 300 : steps;
+  const rate = lr === undefined ? 1.0 : lr;
+  for (let i = 0; i < n; i++) lam = gradientStep(lam, rate);
+  return lam;
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { EXAMPLES, FEATURE_NAMES, features, empiricalExpectations,
+    probs, modelExpectations, logLikelihoodBits, conditionalEntropyBits,
+    gradientStep, train };
+}
+</script>
+<script>
+let lam = [0, 0, 0];
+let stepsTaken = 0;
+const $ = id => document.getElementById(id);
+const f4 = x => x.toFixed(4);
+const CONTEXTS = [
+  { label: "time clue only", x: { time: 1, place: 0 } },
+  { label: "place clue only", x: { time: 0, place: 1 } },
+  { label: "neither clue", x: { time: 0, place: 0 } },
+  { label: "both clues", x: { time: 1, place: 1 } },
+];
+
+function renderData() {
+  let s = '<table><thead><tr><th>example</th><th>time clue</th><th>place clue</th><th>answer</th></tr></thead><tbody>';
+  EXAMPLES.forEach((ex, i) => {
+    s += '<tr><td class="num">' + i + '</td><td class="num">' + ex.time + '</td><td class="num">' + ex.place +
+      '</td><td>' + (ex.y === 1 ? 'dans' : 'pendant') + '</td></tr>';
+  });
+  s += '</tbody></table>';
+  $('dataOut').innerHTML = s;
+}
+
+function renderSliders() {
+  let s = '';
+  FEATURE_NAMES.forEach((name, i) => {
+    s += '<div class="slider-row"><label for="lam' + i + '">lambda_' + i + ' (' + name + ')</label>' +
+      '<input type="range" id="lam' + i + '" min="-2" max="2" step="0.01" value="' + lam[i] + '">' +
+      '<span class="num" id="lamVal' + i + '">' + f4(lam[i]) + '</span></div>';
+  });
+  $('slidersOut').innerHTML = s;
+  FEATURE_NAMES.forEach((name, i) => {
+    $('lam' + i).addEventListener('input', e => {
+      lam[i] = Number(e.target.value);
+      render();
+    });
+  });
+}
+
+function render() {
+  const emp = empiricalExpectations();
+  const mod = modelExpectations(lam);
+  let s = '';
+  FEATURE_NAMES.forEach((name, i) => {
+    s += '<div class="bar-row"><span>' + name + '</span>' +
+      '<div class="bar-track">' +
+      '<div class="bar-emp" style="width:' + (emp[i] * 100) + '%"></div>' +
+      '<div class="bar-mod" style="width:' + (mod[i] * 100) + '%"></div></div>' +
+      '<span class="num">emp ' + f4(emp[i]) + ' / mod ' + f4(mod[i]) + '</span></div>';
+  });
+  $('barsOut').innerHTML = s;
+  const gaps = emp.map((e, i) => e - mod[i]);
+  const maxGap = Math.max.apply(null, gaps.map(Math.abs));
+  $('gapOut').innerHTML = 'Constraint gaps (empirical minus model): <span class="num">' +
+    gaps.map(g => (g >= 0 ? '+' : '') + f4(g)).join(', ') + '</span>. ' +
+    (maxGap < 0.0005
+      ? '<span class="big">All three constraints hold.</span> This is the maximum entropy model for these features.'
+      : 'Training moves each weight by its gap; the gaps are the log-likelihood gradient.');
+
+  let p = '';
+  for (const c of CONTEXTS) {
+    const pd = probs(c.x, lam)[1];
+    p += '<div class="bar-row"><span>p(dans), ' + c.label + '</span>' +
+      '<div class="bar-track"><div class="bar-pred" style="width:' + (pd * 100) + '%"></div></div>' +
+      '<span class="num">' + f4(pd) + '</span></div>';
+  }
+  $('predOut').innerHTML = p;
+  $('entropyOut').innerHTML = 'Conditional entropy: <span class="big num">' + f4(conditionalEntropyBits(lam)) +
+    ' bits</span> (uniform start: 1.0000). Log-likelihood: <span class="num">' + f4(logLikelihoodBits(lam)) +
+    ' bits</span> per example (uniform start: -1.0000). Weights: <span class="num">[' +
+    lam.map(f4).join(', ') + ']</span>' +
+    (stepsTaken ? ' after ' + stepsTaken + ' training steps.' : '.');
+  FEATURE_NAMES.forEach((name, i) => {
+    const slider = $('lam' + i), val = $('lamVal' + i);
+    if (slider) slider.value = lam[i];
+    if (val) val.textContent = f4(lam[i]);
+  });
+}
+
+function takeSteps(n) {
+  for (let i = 0; i < n; i++) lam = gradientStep(lam, 1.0);
+  stepsTaken += n;
+  render();
+  const mod = modelExpectations(lam), emp = empiricalExpectations();
+  const maxGap = Math.max.apply(null, emp.map((e, i) => Math.abs(e - mod[i])));
+  $('trainOut').innerHTML = stepsTaken + ' steps taken. Weights: <span class="num">[' + lam.map(f4).join(', ') +
+    ']</span>, largest constraint gap <span class="num">' + f4(maxGap) + '</span>.' +
+    (maxGap < 0.0005 ? ' The model expectations match the data: training has converged to 0, log 3, log 3.' : '');
+}
+
+$('trainBtn').onclick = () => takeSteps(300);
+$('stepBtn').onclick = () => takeSteps(10);
+$('resetBtn').onclick = () => {
+  lam = [0, 0, 0]; stepsTaken = 0; render();
+  $('trainOut').textContent = 'Weights are all zero: the uniform model, p(dans) = 0.50 in every context, entropy 1.0000 bits.';
+};
+
+renderData();
+renderSliders();
+render();
+</script>
+</body>
+</html>
