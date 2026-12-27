@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SVM Lab: Burges 1998, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --bio: #0e7a3d; --warn: #b45309; --new: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --bio: #4ade80; --warn: #fbbf24; --new: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button.chipbtn { background: transparent; color: var(--text); border-color: var(--border); padding: 7px 13px; }
+  button.chipbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; line-height: 1.5; }
+  .status .big { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  svg.plot { width: 100%; height: auto; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13.5px; color: var(--muted); margin-top: 8px; }
+  .legend .sw { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .vec { font-variant-numeric: tabular-nums; font-size: 15.5px; line-height: 1.6; word-break: break-word; }
+  input[type=range] { flex: 1; min-width: 180px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>SVM Lab</h1>
+  <p class="sub">The Burges (1998) idea, small enough to run in your browser. Of all the lines that separate two classes, pick the one with the <b>widest empty street</b> between it and the nearest points. The points holding that street open are the <b>support vectors</b>, and they are the only points the boundary depends on. When the data will not separate, violations are allowed at a price set by <b>C</b>. When no line works at all, a <b>kernel</b> lifts the data somewhere a line does. The points and the solver are the same ones as the companion notebook, so the numbers match.</p>
+
+  <div class="card">
+    <h2>Four words to nail down first</h2>
+    <p class="beats">A <b>hyperplane</b> is the flat boundary w dot x plus b equals zero; in two dimensions, a line. The <b>margin</b> is the width of the empty street around it, and with the usual scaling it equals 2 over the length of w, so widening the street and shrinking w are the same instruction. A <b>support vector</b> is a training point with alpha greater than zero in the dual problem; it sits on the street's edge, or inside it, and deleting every other point changes nothing. A <b>kernel</b> K(x, z) returns the dot product of x and z after both are mapped into another space, so the algorithm can train a straight boundary there without ever visiting that space.</p>
+  </div>
+
+  <div class="card">
+    <h2>The toy data: 8 points, 2 classes, one wide street</h2>
+    <p class="beats"><b>This is what we start with:</b> four blue points labeled +1 and four green points labeled -1, the notebook's dataset. <b>This is what we do:</b> solve the dual problem with SMO, the pair-at-a-time solver from the notebook, and draw the boundary (solid), the two margin edges where w dot x plus b equals plus or minus 1 (dashed), and the street between them (shaded). <b>This is what this is:</b> the maximum margin line, w = (0.6, 0.2), b = -0.4, margin width 3.162. Only two points are ringed: (2, 1) and (-1, 0), the support vectors, alpha 0.2 each. The other six could vanish and the line would not move.</p>
+    <svg class="plot" id="plot" viewBox="0 0 840 560" role="img" aria-label="Scatter plot of the 8 toy points with the maximum margin line and margin band"></svg>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--accent)"></span>class +1</span>
+      <span><span class="sw" style="background:var(--bio)"></span>class -1</span>
+      <span><span class="sw" style="background:transparent;border:2px solid var(--warn)"></span>support vector</span>
+      <span><span class="sw" style="background:var(--warn)"></span>the intruder (soft margin step)</span>
+    </div>
+    <div class="status" id="linearOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>Soft margin: add an intruder, then set the price C</h2>
+    <p class="beats"><b>This is what we start with:</b> a ninth point, labeled +1 but sitting at (0, -1), on the green side of the line. The hard margin now has no feasible solution. <b>This is what we do:</b> give every point a slack variable, charge C per unit of total slack, and retrain. Drag C and watch the trade. Small C: violations are cheap, the street stays wide, and the intruder is simply misclassified. Large C: violations are expensive, the boundary swings to include the intruder, and the street narrows to about 1.0. In the dual, C is also the cap on each alpha, the most force any one point can exert on the boundary.</p>
+    <div class="row">
+      <button class="chipbtn" id="intruderBtn">Add the intruder</button>
+      <span>C = <span class="num" id="cVal">0.10</span></span>
+      <input type="range" id="cSlider" min="-2" max="1" step="0.1" value="-1" aria-label="C, on a log scale">
+    </div>
+    <div class="status" id="softOut">The intruder is not in yet. The line above is the hard-margin solution.</div>
+  </div>
+
+  <div class="card">
+    <h2>The kernel step: rings no line can separate</h2>
+    <p class="beats"><b>This is what we start with:</b> an inner ring of +1 points at radius 1 and an outer ring of -1 points at radius 2. Every line through this picture puts some blue and some green on each side. <b>This is what we do:</b> keep the algorithm identical and replace every dot product with the quadratic kernel K(x, z) = (x dot z) squared, Burges's Section 4 example, whose feature map is phi(x) = (x1 squared, root 2 x1 x2, x2 squared). In that lifted space the rings separate by height, since radius squared is 1 inside and 4 outside. <b>This is what this is:</b> back in the plane, a circular boundary of radius root 2.5, about 1.581, with decision function f(x) = (5 - 2|x| squared) / 3. Try the test points and check the sign against the picture.</p>
+    <svg class="plot" id="ringPlot" viewBox="0 0 840 560" role="img" aria-label="Concentric rings with the circular kernel boundary"></svg>
+    <div class="row">
+      <span>Test point:</span>
+      <button class="chipbtn tbtn" data-t="0,0">(0, 0) center</button>
+      <button class="chipbtn tbtn" data-t="1.5,0">(1.5, 0) just inside</button>
+      <button class="chipbtn tbtn" data-t="3,0">(3, 0) far outside</button>
+    </div>
+    <div class="status" id="ringOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>The paper's numbers, to have ready</h2>
+    <p class="beats">This is a tutorial, so the numbers are bounds and one experiment. Gaussian RBF SVMs on 28 by 28 NIST digits, 10,000 training and 60,000 test points, sweeping the width sigma squared: the margin-based VC bound sat about a factor of 100 above the measured test error, yet its minimum over sigma squared matched the test error minimum, within a factor of two across digits 2 through 9. The leave-one-out bound, expected support vectors over training samples, was tighter but had no minimum, so it could not pick sigma. A degree 4 polynomial kernel on 256-dimensional digit images embeds into 183,181,376 dimensions, and the algorithm never notices, because it only evaluates kernels. The reduced set method plus virtual support vectors sped up test time by a factor of 50 on NIST digits while error rose from 1.0 to 1.1 percent.</p>
+    <table>
+      <thead><tr><th>Quantity</th><th>Value</th></tr></thead>
+      <tbody>
+        <tr><td>VC dimension, hyperplanes in n dimensions</td><td class="num">n + 1</td></tr>
+        <tr><td>VC dimension, degree p polynomial kernel on d dims</td><td class="num">(d + p - 1 choose p) + 1</td></tr>
+        <tr><td>VC dimension, Gaussian RBF, width free</td><td class="num">infinite</td></tr>
+        <tr><td>Effective capacity with margin M, data diameter D</td><td class="num">about D squared / M squared</td></tr>
+        <tr><td>Leave-one-out error bound</td><td class="num">E[support vectors] / training samples</td></tr>
+        <tr><td>Toy margin here</td><td class="num">3.162, support vectors (2, 1) and (-1, 0)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Limitations, and the critique to know cold</h2>
+    <p class="beats"><b>Kernel choice is the big rug.</b> Burges says it himself: once the kernel is fixed there is one user parameter, C, but choosing the kernel sweeps a great many parameters under that rug, and the best choice for a problem remained a research question. Sigma and C still have to be tuned, usually by cross-validation.</p>
+    <p class="beats"><b>Scale and speed.</b> Training is a quadratic program, and prediction sums over support vectors, so a machine with millions of them is slow to train and slow to test. The paper's reduced set method attacks test speed; training at that scale was unsolved. Discrete data needs careful rescaling, and multiclass is usually bolted on one versus rest rather than solved in one step.</p>
+    <p class="beats"><b>The balanced answer.</b> The SVM replaced "fit the training data" with "fit it with the widest possible street, in a space the kernel chooses," and the dual formulation made that computable through dot products alone. Training always finds the global optimum, the solution depends only on the support vectors, and the margin gives a capacity story that survives infinite dimensions, even if Burges is honest that the guarantee was incomplete. What it does not give is a probability, and what it does not forgive is a badly chosen kernel or unscaled features.</p>
+  </div>
+
+  <p class="foot">A small sketch, not a replication: the paper works through digit recognition with 10,000 training images and kernels embedding into hundreds of millions of dimensions; this lab uses 8 invented points, the same toy model and the same SMO solver as the companion notebook (svm.ipynb). Everything runs on your device; no data leaves the page. Companion to Burges (1998), "A Tutorial on Support Vector Machines for Pattern Recognition," Data Mining and Knowledge Discovery 2, 121 to 167.</p>
+</div>
+
+<script>
+// SVM Lab core: Burges (1998) on a toy 2D dataset.
+// The same 8 points, the same intruder, the same rings, and the same SMO
+// dual solver as the companion notebook (svm.ipynb), so the numbers match
+// exactly. Plain JavaScript, no dependencies. Works in the browser and
+// in Node for testing.
+
+// Points 0-3 are class +1, points 4-7 are class -1. The hard-margin
+// solution is w = (0.6, 0.2), b = -0.4, margin 2/sqrt(0.4) = 3.162...,
+// with support vectors point 0 (2,1) and point 4 (-1,0), alpha 0.2 each.
+const POINTS = [[2, 1], [3, 2], [2, 3], [4, 1], [-1, 0], [-2, 1], [-1, -1], [-3, -2]];
+const LABELS = [1, 1, 1, 1, -1, -1, -1, -1];
+// The intruder for the soft-margin step: labeled +1, sitting at (0,-1),
+// on the negative side of the hard-margin line.
+const INTRUDER = { point: [0, -1], label: 1 };
+// Concentric rings for the kernel step: inner ring +1 at radius 1,
+// outer ring -1 at radius 2. No line separates them.
+const RINGS = [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]];
+const RING_LABELS = [1, 1, 1, 1, -1, -1, -1, -1];
+
+function dot(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
+
+// Kernel matrices. Linear: plain dot product. Quadratic: (x.z)^2, the
+// kernel of Burges Section 4, whose feature map is
+// phi(x) = (x1^2, sqrt(2) x1 x2, x2^2).
+function linearKernel(x, z) { return dot(x, z); }
+function quadraticKernel(x, z) { const d = dot(x, z); return d * d; }
+function kernelMatrix(points, kernel) {
+  return points.map(x => points.map(z => kernel(x, z)));
+}
+
+// SMO: solve the SVM dual by repeatedly optimizing one pair of alphas at
+// a time, exactly as in the notebook. Maximizes
+//   sum(alpha) - 0.5 * sum_ij alpha_i alpha_j y_i y_j K_ij
+// subject to 0 <= alpha_i <= C and sum(alpha_i y_i) = 0.
+// Deterministic: pairs are visited in fixed order, no randomness.
+function smo(K, y, C, sweeps) {
+  sweeps = sweeps || 200;
+  const n = y.length;
+  const alpha = new Array(n).fill(0);
+  let b = 0;
+  const errors = () => {
+    const f = new Array(n).fill(b);
+    for (let i = 0; i < n; i++)
+      for (let j = 0; j < n; j++) f[i] += alpha[j] * y[j] * K[j][i];
+    return f.map((v, i) => v - y[i]);
+  };
+  for (let s = 0; s < sweeps; s++) {
+    let changed = 0;
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        if (i === j) continue;
+        const E = errors();
+        const Ei = E[i], Ej = E[j], ai = alpha[i], aj = alpha[j];
+        let L, H;
+        if (y[i] !== y[j]) { L = Math.max(0, aj - ai); H = Math.min(C, C + aj - ai); }
+        else { L = Math.max(0, ai + aj - C); H = Math.min(C, ai + aj); }
+        if (L >= H - 1e-12) continue;
+        const eta = 2 * K[i][j] - K[i][i] - K[j][j];
+        if (eta >= -1e-12) continue;
+        let ajNew = aj - y[j] * (Ei - Ej) / eta;
+        ajNew = Math.min(H, Math.max(L, ajNew));
+        if (Math.abs(ajNew - aj) < 1e-10) continue;
+        const aiNew = ai + y[i] * y[j] * (aj - ajNew);
+        const b1 = b - Ei - y[i] * (aiNew - ai) * K[i][i] - y[j] * (ajNew - aj) * K[i][j];
+        const b2 = b - Ej - y[i] * (aiNew - ai) * K[i][j] - y[j] * (ajNew - aj) * K[j][j];
+        alpha[i] = aiNew; alpha[j] = ajNew;
+        if (aiNew > 0 && aiNew < C) b = b1;
+        else if (ajNew > 0 && ajNew < C) b = b2;
+        else b = (b1 + b2) / 2;
+        changed++;
+      }
+    }
+    if (changed === 0) break;
+  }
+  return { alpha, b };
+}
+
+// Train the linear SVM, optionally with the intruder added (9 points).
+// Returns w, b, alphas, margin width, per-point decision values, slack,
+// and the support vector indices (alpha > 1e-6).
+function trainLinear(C, withIntruder) {
+  const points = withIntruder ? POINTS.concat([INTRUDER.point]) : POINTS;
+  const labels = withIntruder ? LABELS.concat([INTRUDER.label]) : LABELS;
+  const { alpha, b } = smo(kernelMatrix(points, linearKernel), labels, C);
+  const w = [0, 0];
+  points.forEach((p, i) => { w[0] += alpha[i] * labels[i] * p[0]; w[1] += alpha[i] * labels[i] * p[1]; });
+  const f = points.map(p => dot(w, p) + b);
+  const slack = f.map((v, i) => Math.max(0, 1 - labels[i] * v));
+  const wNorm = Math.sqrt(dot(w, w));
+  return {
+    points, labels, alpha, b, w, f, slack,
+    margin: wNorm === 0 ? Infinity : 2 / wNorm,
+    supportVectors: alpha.map((a, i) => a > 1e-6 ? i : -1).filter(i => i >= 0),
+    errors: f.filter((v, i) => labels[i] * v <= 0).length,
+  };
+}
+
+// Train the quadratic-kernel SVM on the rings (hard margin, C huge).
+// The decision function is sum_i alpha_i y_i (x_i . x)^2 + b. Because of
+// the symmetry the alpha split among the ring points is not unique, but
+// the decision function is: f(x) = (5 - 2|x|^2) / 3, so the boundary is
+// the circle of radius sqrt(2.5) = 1.581...
+function trainRings() {
+  const { alpha, b } = smo(kernelMatrix(RINGS, quadraticKernel), RING_LABELS, 1000);
+  const decide = x => {
+    let s = b;
+    RINGS.forEach((p, i) => { s += alpha[i] * RING_LABELS[i] * quadraticKernel(p, x); });
+    return s;
+  };
+  return { alpha, b, decide, f: RINGS.map(decide), boundaryRadius: Math.sqrt(2.5) };
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { POINTS, LABELS, INTRUDER, RINGS, RING_LABELS,
+    linearKernel, quadraticKernel, kernelMatrix, smo, trainLinear, trainRings, dot };
+}
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const f3 = v => v.toFixed(3);
+let withIntruder = false;
+let C = 0.1;
+
+// Plot geometry: data x in [-4.2, 5.2], y in [-3.2, 3.8] for the linear
+// plot; rings use [-3.4, 3.4] both ways.
+function scaler(x0, x1, y0, y1) {
+  return {
+    X: x => 40 + (x - x0) / (x1 - x0) * 760,
+    Y: y => 520 - (y - y0) / (y1 - y0) * 480,
+    x0, x1, y0, y1,
+  };
+}
+const LS = scaler(-4.2, 5.2, -3.2, 3.8);
+const RS = scaler(-3.4, 3.4, -3.4, 3.4);
+
+// Endpoints of the line w.x + b = level, stretched past the plot box;
+// the SVG clip path trims them.
+function lineEnds(w, b, level, S) {
+  const dir = [-w[1], w[0]];
+  const len = Math.hypot(dir[0], dir[1]) || 1;
+  const d = [dir[0] / len * 12, dir[1] / len * 12];
+  const p0 = Math.abs(w[1]) > Math.abs(w[0])
+    ? [0, (level - b) / w[1]]
+    : [(level - b) / w[0], 0];
+  return [[p0[0] - d[0], p0[1] - d[1]], [p0[0] + d[0], p0[1] + d[1]]];
+}
+
+function axes(S) {
+  let s = '<defs><clipPath id="clip' + (S === LS ? 'L' : 'R') + '"><rect x="40" y="40" width="760" height="480"/></clipPath></defs>';
+  s += '<rect x="40" y="40" width="760" height="480" fill="var(--surface2)" opacity="0.45"/>';
+  for (let gx = Math.ceil(S.x0); gx <= S.x1; gx++)
+    s += '<line x1="' + S.X(gx) + '" y1="40" x2="' + S.X(gx) + '" y2="520" stroke="var(--border)" stroke-width="' + (gx === 0 ? 1.6 : 0.7) + '"/>';
+  for (let gy = Math.ceil(S.y0); gy <= S.y1; gy++)
+    s += '<line x1="40" y1="' + S.Y(gy) + '" x2="800" y2="' + S.Y(gy) + '" stroke="var(--border)" stroke-width="' + (gy === 0 ? 1.6 : 0.7) + '"/>';
+  return s;
+}
+
+function renderLinear() {
+  const res = withIntruder ? trainLinear(C, true) : trainLinear(1000, false);
+  const S = LS;
+  let s = axes(S);
+  const top = lineEnds(res.w, res.b, 1, S), bot = lineEnds(res.w, res.b, -1, S), mid = lineEnds(res.w, res.b, 0, S);
+  s += '<g clip-path="url(#clipL)">';
+  s += '<polygon points="' + [top[0], top[1], bot[1], bot[0]].map(p => S.X(p[0]) + ',' + S.Y(p[1])).join(' ') +
+    '" fill="var(--accent)" opacity="0.10"/>';
+  const seg = (e, color, width, dash) =>
+    '<line x1="' + S.X(e[0][0]) + '" y1="' + S.Y(e[0][1]) + '" x2="' + S.X(e[1][0]) + '" y2="' + S.Y(e[1][1]) +
+    '" stroke="' + color + '" stroke-width="' + width + '"' + (dash ? ' stroke-dasharray="7 6"' : '') + '/>';
+  s += seg(top, 'var(--muted)', 1.6, true) + seg(bot, 'var(--muted)', 1.6, true) + seg(mid, 'var(--text)', 2.6, false);
+  res.points.forEach((p, i) => {
+    const isIntruder = withIntruder && i === res.points.length - 1;
+    const fill = isIntruder ? 'var(--warn)' : res.labels[i] > 0 ? 'var(--accent)' : 'var(--bio)';
+    if (res.supportVectors.includes(i))
+      s += '<circle cx="' + S.X(p[0]) + '" cy="' + S.Y(p[1]) + '" r="15" fill="none" stroke="var(--warn)" stroke-width="2.6"/>';
+    s += '<circle cx="' + S.X(p[0]) + '" cy="' + S.Y(p[1]) + '" r="9" fill="' + fill + '"/>';
+    s += '<text x="' + (S.X(p[0]) + 13) + '" y="' + (S.Y(p[1]) - 10) + '" font-size="13" fill="var(--muted)">(' + p[0] + ', ' + p[1] + ')</text>';
+  });
+  s += '</g>';
+  $('plot').innerHTML = s;
+  const svText = res.supportVectors.map(i =>
+    '(' + res.points[i][0] + ', ' + res.points[i][1] + ') alpha ' + f3(res.alpha[i])).join('; ');
+  $('linearOut').innerHTML =
+    'w = <span class="big">(' + f3(res.w[0]) + ', ' + f3(res.w[1]) + ')</span>, b = <span class="big">' + f3(res.b) +
+    '</span>, margin width 2/|w| = <span class="big">' + f3(res.margin) + '</span>. Support vectors: ' + svText + '.';
+  if (withIntruder) {
+    const totalSlack = res.slack.reduce((a, v) => a + v, 0);
+    $('softOut').innerHTML =
+      'C = <span class="big">' + C.toFixed(2) + '</span>: margin width <span class="big">' + f3(res.margin) +
+      '</span>, total slack <span class="big">' + f3(totalSlack) + '</span>, training errors <span class="big">' +
+      res.errors + '</span>, support vectors <span class="big">' + res.supportVectors.length + '</span> of ' +
+      res.points.length + '. ' +
+      (C <= 0.11
+        ? 'Violations are cheap here: the street stays wide and the intruder sits across the line, paying slack instead of moving the boundary.'
+        : C >= 5
+          ? 'Violations are expensive here: the boundary has swung to include the intruder and the street has narrowed. One awkward point now runs the show.'
+          : 'Between the extremes, the boundary pays some slack and gives up some margin. That exchange rate is exactly what C sets.');
+  }
+}
+
+const rings = trainRings();
+let testPoint = null;
+function renderRings() {
+  const S = RS;
+  let s = axes(S) + '<g clip-path="url(#clipR)">';
+  const rPx = (S.X(rings.boundaryRadius) - S.X(0));
+  s += '<circle cx="' + S.X(0) + '" cy="' + S.Y(0) + '" r="' + rPx + '" fill="var(--accent)" opacity="0.10"/>';
+  s += '<circle cx="' + S.X(0) + '" cy="' + S.Y(0) + '" r="' + rPx + '" fill="none" stroke="var(--text)" stroke-width="2.6"/>';
+  RINGS.forEach((p, i) => {
+    s += '<circle cx="' + S.X(p[0]) + '" cy="' + S.Y(p[1]) + '" r="15" fill="none" stroke="var(--warn)" stroke-width="2.2"/>';
+    s += '<circle cx="' + S.X(p[0]) + '" cy="' + S.Y(p[1]) + '" r="9" fill="' +
+      (RING_LABELS[i] > 0 ? 'var(--accent)' : 'var(--bio)') + '"/>';
+  });
+  if (testPoint)
+    s += '<circle cx="' + S.X(testPoint[0]) + '" cy="' + S.Y(testPoint[1]) + '" r="8" fill="var(--warn)"/>';
+  s += '</g>';
+  $('ringPlot').innerHTML = s;
+  $('ringOut').innerHTML = testPoint
+    ? 'f((' + testPoint[0] + ', ' + testPoint[1] + ')) = <span class="big">' + f3(rings.decide(testPoint)) +
+      '</span>, so the predicted class is <span class="big">' + (rings.decide(testPoint) >= 0 ? '+1 (blue, inside)' : '-1 (green, outside)') +
+      '</span>. Every ring point sits exactly on its margin edge: f = +1 inside, f = -1 outside.'
+    : 'Boundary radius root 2.5 = <span class="big">' + f3(rings.boundaryRadius) +
+      '</span>. All 8 ring points sit on their margin edge, f = +1 on the inner ring and f = -1 on the outer. Pick a test point.';
+}
+
+$('intruderBtn').onclick = () => {
+  withIntruder = !withIntruder;
+  $('intruderBtn').textContent = withIntruder ? 'Remove the intruder' : 'Add the intruder';
+  $('intruderBtn').classList.toggle('on', withIntruder);
+  if (!withIntruder) $('softOut').textContent = 'The intruder is out. The line above is the hard-margin solution again.';
+  renderLinear();
+};
+$('cSlider').oninput = e => {
+  C = Math.pow(10, Number(e.target.value));
+  $('cVal').textContent = C.toFixed(2);
+  if (withIntruder) renderLinear();
+};
+document.querySelectorAll('.tbtn').forEach(btn => btn.onclick = () => {
+  document.querySelectorAll('.tbtn').forEach(x => x.classList.remove('on'));
+  btn.classList.add('on');
+  testPoint = btn.getAttribute('data-t').split(',').map(Number);
+  renderRings();
+});
+
+renderLinear();
+renderRings();
+</script>
+</body>
+</html>
