@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factorial HMM Lab: Ghahramani and Jordan 1997, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --warn: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --warn: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.chipbtn { background: transparent; color: var(--text); border-color: var(--border); padding: 7px 13px; }
+  button.chipbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; line-height: 1.5; }
+  .status .big, .big { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  input[type=range] { flex: 1 1 260px; accent-color: var(--accent); height: 28px; }
+  .gridwrap { display: flex; flex-wrap: wrap; gap: 22px; margin: 12px 0; }
+  .gridbox { flex: 1 1 300px; }
+  .gridbox h3 { font-size: 16px; margin: 0 0 8px; }
+  .postgrid { display: grid; grid-template-columns: 74px 1fr 1fr; gap: 6px; align-items: stretch; }
+  .postgrid .lab { color: var(--muted); font-size: 13.5px; display: flex; align-items: center; }
+  .postgrid .cell { border: 1px solid var(--border); border-radius: 8px; padding: 14px 10px;
+    text-align: center; font-variant-numeric: tabular-nums; font-size: 19px; }
+  .postgrid .cell small { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .barrow { display: grid; grid-template-columns: 210px 1fr 64px; gap: 10px; align-items: center; margin: 8px 0; font-size: 15px; }
+  .bartrack { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; height: 20px; overflow: hidden; }
+  .barfill { height: 100%; background: var(--accent); }
+  .barfill.green { background: var(--accent2); }
+  .barfill.warn { background: var(--warn); }
+  .chains { display: grid; grid-template-columns: 92px repeat(4, 1fr); gap: 8px; align-items: center; margin: 12px 0; }
+  .chains .lab { color: var(--muted); font-size: 14px; }
+  .chains .state { border: 1px solid var(--border); border-radius: 8px; padding: 10px 6px; text-align: center;
+    font-variant-numeric: tabular-nums; font-size: 15px; }
+  .chains .state small { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .chains .obs { background: var(--surface2); font-weight: bold; }
+  @media (max-width: 620px) {
+    .barrow { grid-template-columns: 140px 1fr 56px; }
+    .chains { grid-template-columns: 64px repeat(4, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Factorial HMM Lab</h1>
+  <p class="sub">The Ghahramani and Jordan (1997) idea, small enough to run in your browser. An ordinary HMM squeezes the past into one hidden state variable. A factorial HMM factors that state into several independent Markov chains that jointly generate each observation, like several speakers summed into one microphone signal. The chains are independent before the data and coupled after it, and that coupling, explaining away, is what makes exact inference exponential and the paper's variational approximation necessary. The toy model and its numbers are the same ones as the companion notebook (factorial-hmm.ipynb).</p>
+
+  <div class="card">
+    <h2>Words to nail down first</h2>
+    <p class="beats">A <b>Markov chain</b> is a sequence of states where tomorrow depends on the past only through today. A <b>hidden state</b> is not observed directly; we infer it from a signal it helps produce. The <b>prior</b> is what the model believes before the observations, the <b>posterior</b> is what it believes after conditioning on them. <b>Explaining away</b> is what conditioning on a shared effect does to two independent causes: learning one cause was present makes the other less necessary, so its probability drops. A <b>variational approximation</b> replaces the intractable posterior with a tractable stand-in distribution Q, adjusted to be as close to the true posterior as its restricted family allows.</p>
+  </div>
+
+  <div class="card">
+    <h2>The toy: two sources, one signal</h2>
+    <p class="beats"><b>This is what we start with:</b> source A adds 1.0 to the signal when on, source B adds 0.8, each chain stays in its state with probability 0.8, and the microphone hears the sum plus Gaussian noise. The observed stream is y = [0.10, 1.05, 1.75, 0.85]. Step 1 is quiet, step 3 is loud enough for both sources, and step 2, at 1.05, is the ambiguous one: A alone predicts 1.0, B alone predicts 0.8. The shaded boxes below show the exact posterior probability that each source is on at each step, recomputed live as you move the noise slider.</p>
+    <div class="chains" id="chains"></div>
+    <div class="row">
+      <span>Noise level sigma:</span>
+      <input type="range" id="sigma" min="0.20" max="1.00" step="0.01" value="0.50" aria-label="Observation noise level sigma">
+      <span class="num big" id="sigmaVal">0.50</span>
+    </div>
+    <div class="row">
+      <button class="chipbtn sbtn" data-s="0.30">sigma 0.30, sharp</button>
+      <button class="chipbtn sbtn on" data-s="0.50">sigma 0.50, notebook default</button>
+      <button class="chipbtn sbtn" data-s="0.70">sigma 0.70</button>
+      <button class="chipbtn sbtn" data-s="1.00">sigma 1.00, swamped</button>
+    </div>
+    <p class="beats">Noise is the coupling dial. A sharp observation separates the rival explanations and makes knowing A nearly settle B. A swamped observation says almost nothing, the posterior drifts back toward the independent prior, and the coupling fades. Watch the swing in the next panel as you drag.</p>
+  </div>
+
+  <div class="card">
+    <h2>Step 1: The exact posterior, and explaining away</h2>
+    <p class="beats"><b>This is what we do:</b> enumerate all 256 joint state sequences (16 per chain), weight each by prior times likelihood, and normalize. No approximation. <b>This is what this is:</b> the exact joint posterior at the ambiguous step 2. The two big cells are the rival explanations, A on and B off, and A off and B on. The posterior holds both at once. Then ask what knowing A does to B: that swing, from a prior where knowing A changed nothing, is explaining away, and it is why exact inference cannot be done chain by chain.</p>
+    <div class="gridwrap">
+      <div class="gridbox">
+        <h3>Exact joint posterior at step 2</h3>
+        <div class="postgrid" id="exactGrid"></div>
+      </div>
+      <div class="gridbox">
+        <h3>What knowing A does to B</h3>
+        <div id="condBars"></div>
+        <div class="status" id="condOut"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Step 2: The structured variational approximation, beside the exact</h2>
+    <p class="beats"><b>This is what we start with:</b> a posterior that couples the chains, and a stand-in Q that refuses to. Q factorizes across chains but keeps each chain's Markov structure. Each chain becomes an ordinary HMM with fictitious observation probabilities set from the residual, the signal minus what the other chain currently explains on average, and forward-backward runs inside the loop while the chains take turns until they agree. <b>This is what this is:</b> the same step 2 grid under Q, forced to be the outer product of its marginals. Q cannot say "exactly one is on, unknown which," because that sentence is a correlation. So it commits to one explanation and reports overconfident marginals. That deleted correlation is exactly what the approximation gives up, in exchange for an E step that is linear in the number of chains instead of exponential.</p>
+    <div class="gridwrap">
+      <div class="gridbox">
+        <h3>Exact, step 2</h3>
+        <div class="postgrid" id="exactGrid2"></div>
+      </div>
+      <div class="gridbox">
+        <h3>Variational Q, step 2</h3>
+        <div class="postgrid" id="varGrid"></div>
+      </div>
+    </div>
+    <table>
+      <thead><tr><th>P(on) by step</th><th>Step 1</th><th>Step 2</th><th>Step 3</th><th>Step 4</th></tr></thead>
+      <tbody id="margTable"></tbody>
+    </table>
+    <div class="status" id="varOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 3: Why exact inference explodes</h2>
+    <p class="beats"><b>This is what we have:</b> a representation whose parameters grow additively, one small transition matrix per chain, and an exact posterior that couples every chain to every other at every step. The paper's exact recursion costs O(T M K^(M+1)) for M chains of K states; flattening into one HMM with K^M states costs O(T K^(2M)). Gibbs sampling costs O(T M K) per sweep and the variational methods O(T M K^2) per iteration, linear in M, which is the whole prize. The paper's opening example: 30 bits of history need 2^30 flat states, or 30 binary chains.</p>
+    <table>
+      <thead><tr><th>Binary chains M</th><th>Joint states 2^M</th><th>Flat transition entries</th><th>Exact work at T = 100</th><th>Factorial transition entries</th></tr></thead>
+      <tbody id="complexityTable"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>The paper's numbers, to have ready</h2>
+    <p class="beats">Synthetic benchmark: data from a true factorial HMM, 4-dimensional observations, 20 training and 20 test sequences of length 20, 15 parameter draws per size, 300 runs, up to 100 EM iterations. Test negative log likelihood in bits per observation relative to the true model, lower is better. The flat HMM column is the overfitting story: same K^M states, unconstrained transitions, memorized training data. Gibbs used 10 samples per variable and was significantly worse than exact on the three smaller problems and slower than the variational methods. The structured approximation matched exact on three sizes and beat it significantly on one.</p>
+    <table>
+      <thead><tr><th>Problem</th><th>Flat HMM</th><th>Exact</th><th>Gibbs</th><th>Completely factorized</th><th>Structured</th></tr></thead>
+      <tbody>
+        <tr><td>M = 3, K = 2</td><td class="num">2.29</td><td class="num">1.05</td><td class="num">1.78</td><td class="num">1.20</td><td class="num">1.04</td></tr>
+        <tr><td>M = 3, K = 3</td><td class="num">9.81</td><td class="num">1.26</td><td class="num">2.50</td><td class="num">1.50</td><td class="num">0.90</td></tr>
+        <tr><td>M = 5, K = 2</td><td class="num">11.57</td><td class="num">2.51</td><td class="num">3.35</td><td class="num">2.07</td><td class="num">1.53</td></tr>
+        <tr><td>M = 5, K = 3</td><td class="num">175.35</td><td class="num">4.49</td><td class="num">3.95</td><td class="num">5.14</td><td class="num">4.30</td></tr>
+      </tbody>
+    </table>
+    <p class="beats" style="margin-top:10px">Bach chorales: 66 chorales, 30 training and 36 test, six attributes per event. Flat HMMs peaked at -9.0 bits per observation with 30 states and overfit beyond about 40. Factorial HMMs reached state spaces up to about 1000 combinations with no overfitting, and the best factorial test likelihood was an order of magnitude larger than the best flat HMM's. Neither model was interpretable in musicological terms; the claim is predictive structure.</p>
+  </div>
+
+  <div class="card">
+    <h2>Limitations, and the critique to know cold</h2>
+    <p class="beats"><b>The approximation deletes the phenomenon.</b> Structured Q is blind to cross-chain posterior correlation by construction, so it distorts marginals exactly when the data are ambiguous, which is when honest uncertainty matters most. Drag the slider to sigma 0.30 and watch Q commit almost completely to one explanation. The paper's defense is empirical and economic: learned-model quality statistically matched exact inference at a fraction of the cost.</p>
+    <p class="beats"><b>The model is a strong prior about the world.</b> Chains interact only through the observation, the observation is linear-Gaussian, and M and K are chosen by hand. Coupled dynamics, discrete observations, and learned structure all need the extensions the paper sketches, each with its own cost. EM still finds local optima, and the synthetic runs varied a lot with initialization.</p>
+    <p class="beats"><b>The balanced answer.</b> The factorial HMM replaced "one state variable with exponentially many values" with "many state variables with a factored prior," and paid for it by making the posterior intractable. Its lasting contribution is the structured variational bargain: keep the tractable substructure, delete the coupling you cannot afford, and optimize a likelihood bound whose gap is the KL divergence to the truth. That template runs through the variational methods that followed.</p>
+  </div>
+
+  <p class="foot">A small sketch, not a replication: the paper ran M up to 15 chains in timing tests and state spaces up to about 1000 on Bach chorales; this lab uses 2 invented sources over 4 steps, the same toy model and the same numbers as the companion notebook (factorial-hmm.ipynb), with exact inference by enumeration so every number can be checked. Everything runs on your device; no data leaves the page. Companion to Ghahramani and Jordan (1997), "Factorial Hidden Markov Models," Machine Learning.</p>
+</div>
+
+<script>
+// Factorial HMM Lab core: Ghahramani and Jordan (1997) on a toy with 2 chains
+// of 2 states each jointly generating one observed signal over 4 time steps.
+// The same toy model and the same numbers as the companion notebook
+// (factorial-hmm.ipynb): source A adds 1.0 to the signal when on, source B
+// adds 0.8, the observation is y = [0.10, 1.05, 1.75, 0.85], each chain stays
+// in its state with probability 0.8, and the default noise level is sigma =
+// 0.50. Exact inference enumerates all 256 joint state sequences. The
+// structured variational approximation factorizes across chains, keeps each
+// chain's Markov structure, and iterates fictitious observation probabilities
+// with forward-backward as a subroutine, as in the paper. Plain JavaScript,
+// no dependencies. Works in the browser and in Node for testing.
+
+const Y = [0.10, 1.05, 1.75, 0.85];   // the one observed signal, T = 4 steps
+const W = [1.0, 0.8];                 // contribution of chain A / B when on (0 when off)
+const SIGMA_DEFAULT = 0.50;           // observation noise standard deviation
+const PI = [0.5, 0.5];                // prior over each chain's first state [off, on]
+const P = [[0.8, 0.2], [0.2, 0.8]];   // transition matrix, same for both chains
+const T = Y.length;
+const FOCUS_T = 1;                    // time step 2 (0-indexed 1), the ambiguous one
+
+// All 16 state sequences of one binary chain over T steps.
+function allSequences() {
+  const seqs = [];
+  for (let n = 0; n < (1 << T); n++) {
+    const s = [];
+    for (let t = 0; t < T; t++) s.push((n >> (T - 1 - t)) & 1);
+    seqs.push(s);
+  }
+  return seqs;
+}
+const SEQS = allSequences();
+
+// Prior probability of one chain's sequence: pi for step 1, transitions after.
+function seqPrior(s) {
+  let p = PI[s[0]];
+  for (let t = 1; t < T; t++) p *= P[s[t - 1]][s[t]];
+  return p;
+}
+
+// Exact posterior by enumeration over all 16 x 16 = 256 joint sequences.
+// Returns the joint sequence posterior, the per-time-step 2x2 grids
+// (grid[a][b] = P(A = a, B = b at time t | y)), marginals, the explaining-away
+// conditionals at the focus step, and the log evidence.
+function exactPosterior(sigma) {
+  const post = SEQS.map(() => new Array(SEQS.length).fill(0));
+  let evidence = 0;
+  const norm = Math.pow(Math.sqrt(2 * Math.PI) * sigma, T);
+  for (let i = 0; i < SEQS.length; i++) {
+    for (let j = 0; j < SEQS.length; j++) {
+      let ss = 0;
+      for (let t = 0; t < T; t++) {
+        const mu = W[0] * SEQS[i][t] + W[1] * SEQS[j][t];
+        ss += (Y[t] - mu) * (Y[t] - mu);
+      }
+      const lik = Math.exp(-0.5 * ss / (sigma * sigma)) / norm;
+      post[i][j] = seqPrior(SEQS[i]) * seqPrior(SEQS[j]) * lik;
+      evidence += post[i][j];
+    }
+  }
+  for (let i = 0; i < SEQS.length; i++)
+    for (let j = 0; j < SEQS.length; j++) post[i][j] /= evidence;
+
+  const grids = [];
+  for (let t = 0; t < T; t++) {
+    const g = [[0, 0], [0, 0]];
+    for (let i = 0; i < SEQS.length; i++)
+      for (let j = 0; j < SEQS.length; j++)
+        g[SEQS[i][t]][SEQS[j][t]] += post[i][j];
+    grids.push(g);
+  }
+  const margA = grids.map(g => g[1][0] + g[1][1]); // P(A on at t | y)
+  const margB = grids.map(g => g[0][1] + g[1][1]); // P(B on at t | y)
+  const g = grids[FOCUS_T];
+  return {
+    post, grids, margA, margB,
+    logEvidence: Math.log(evidence),
+    focus: {
+      grid: g,
+      margA: margA[FOCUS_T],
+      margB: margB[FOCUS_T],
+      pBGivenAOn: g[1][1] / (g[1][0] + g[1][1]),
+      pBGivenAOff: g[0][1] / (g[0][0] + g[0][1]),
+      covariance: g[1][1] - margA[FOCUS_T] * margB[FOCUS_T],
+    },
+  };
+}
+
+// Forward-backward for one chain with fictitious observation probabilities
+// h[t][k]. Returns gamma[t][k] = Q(chain in state k at time t).
+function forwardBackward(h) {
+  const alpha = [], beta = [];
+  for (let t = 0; t < T; t++) { alpha.push([0, 0]); beta.push([0, 0]); }
+  for (let k = 0; k < 2; k++) alpha[0][k] = PI[k] * h[0][k];
+  normalizeRow(alpha[0]);
+  for (let t = 1; t < T; t++) {
+    for (let k = 0; k < 2; k++) {
+      alpha[t][k] = (alpha[t - 1][0] * P[0][k] + alpha[t - 1][1] * P[1][k]) * h[t][k];
+    }
+    normalizeRow(alpha[t]);
+  }
+  beta[T - 1] = [1, 1];
+  for (let t = T - 2; t >= 0; t--) {
+    for (let k = 0; k < 2; k++) {
+      beta[t][k] = P[k][0] * h[t + 1][0] * beta[t + 1][0] +
+                   P[k][1] * h[t + 1][1] * beta[t + 1][1];
+    }
+    normalizeRow(beta[t]);
+  }
+  const gamma = [];
+  for (let t = 0; t < T; t++) {
+    const row = [alpha[t][0] * beta[t][0], alpha[t][1] * beta[t][1]];
+    normalizeRow(row);
+    gamma.push(row);
+  }
+  return gamma;
+}
+function normalizeRow(row) {
+  const s = row[0] + row[1];
+  if (s > 0) { row[0] /= s; row[1] /= s; }
+  return row;
+}
+
+// Structured variational approximation, the paper's equations (12a) and (12b)
+// for this toy. Q factorizes across chains; each chain keeps its Markov
+// structure. Chain m sees the residual y minus the other chain's expected
+// contribution, and its fictitious observation probability for the on state is
+// exp(w_m * residual / sigma^2 - w_m^2 / (2 sigma^2)); the off state, whose
+// contribution column is 0, gets 1. Chains take turns until the occupation
+// probabilities stop moving. Also returns KL(Q || exact posterior) in bits,
+// computed over all 256 joint sequences, which is the gap between the exact
+// log evidence and the variational lower bound.
+function structuredVariational(sigma) {
+  let q = [0, 1].map(() => Y.map(() => [0.5, 0.5])); // q[m][t] = [P(off), P(on)]
+  const h = [null, null];
+  let iterations = 0;
+  for (let it = 0; it < 500; it++) {
+    iterations = it + 1;
+    const old = q.map(chain => chain.map(row => row.slice()));
+    for (let m = 0; m < 2; m++) {
+      h[m] = [];
+      for (let t = 0; t < T; t++) {
+        const residual = Y[t] - W[1 - m] * q[1 - m][t][1];
+        const logOn = W[m] * residual / (sigma * sigma) -
+                      W[m] * W[m] / (2 * sigma * sigma);
+        h[m].push([1, Math.exp(logOn)]);
+      }
+      // Rescale each row before forward-backward so numbers stay tame; the
+      // unscaled h is kept for the KL computation below.
+      const hScaled = h[m].map(row => {
+        const mx = Math.max(row[0], row[1]);
+        return [row[0] / mx, row[1] / mx];
+      });
+      q[m] = forwardBackward(hScaled);
+    }
+    let maxChange = 0;
+    for (let m = 0; m < 2; m++)
+      for (let t = 0; t < T; t++)
+        for (let k = 0; k < 2; k++)
+          maxChange = Math.max(maxChange, Math.abs(q[m][t][k] - old[m][t][k]));
+    if (maxChange < 1e-12) break;
+  }
+
+  const grids = [];
+  for (let t = 0; t < T; t++) {
+    grids.push([
+      [q[0][t][0] * q[1][t][0], q[0][t][0] * q[1][t][1]],
+      [q[0][t][1] * q[1][t][0], q[0][t][1] * q[1][t][1]],
+    ]);
+  }
+
+  // Q over sequences: each chain is an HMM with emissions h[m], and Q is the
+  // product across chains. KL(Q || P) against the exact sequence posterior.
+  const qSeq = [0, 1].map(m => {
+    const v = SEQS.map(s => {
+      let p = seqPrior(s);
+      for (let t = 0; t < T; t++) p *= h[m][t][s[t]];
+      return p;
+    });
+    const total = v.reduce((a, b) => a + b, 0);
+    return v.map(x => x / total);
+  });
+  const exact = exactPosterior(sigma);
+  let klNats = 0;
+  for (let i = 0; i < SEQS.length; i++)
+    for (let j = 0; j < SEQS.length; j++) {
+      const qij = qSeq[0][i] * qSeq[1][j];
+      if (qij > 0) klNats += qij * Math.log(qij / exact.post[i][j]);
+    }
+
+  return {
+    q, grids, iterations,
+    margA: q[0].map(row => row[1]),
+    margB: q[1].map(row => row[1]),
+    klBits: klNats / Math.log(2),
+    focus: {
+      grid: grids[FOCUS_T],
+      margA: q[0][FOCUS_T][1],
+      margB: q[1][FOCUS_T][1],
+      covariance: 0, // exactly zero by construction: Q factorizes across chains
+    },
+  };
+}
+
+// How the exact cost grows with the number of binary chains M (K = 2):
+// joint states 2^M, flat transition entries 2^(2M), exact recursion work
+// proportional to T * M * 2^(M+1) at T = 100 for scale.
+function complexityRows() {
+  return [2, 3, 5, 10, 15, 30].map(M => ({
+    M,
+    jointStates: Math.pow(2, M),
+    flatTransitionEntries: Math.pow(2, 2 * M),
+    exactWorkT100: 100 * M * Math.pow(2, M + 1),
+    factorialTransitionEntries: M * 4,
+  }));
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { Y, W, SIGMA_DEFAULT, PI, P, T, FOCUS_T,
+    exactPosterior, structuredVariational, forwardBackward, complexityRows };
+}
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const f4 = x => x.toFixed(4);
+const f2 = x => x.toFixed(2);
+
+function gridHTML(g) {
+  const cell = (v, label) =>
+    '<div class="cell" style="background:color-mix(in srgb, var(--accent) ' +
+    Math.round(v * 72) + '%, var(--surface))">' + f4(v) + '<small>' + label + '</small></div>';
+  return '<div class="lab"></div><div class="lab">B off</div><div class="lab">B on</div>' +
+    '<div class="lab">A off</div>' + cell(g[0][0], 'neither') + cell(g[0][1], 'B alone') +
+    '<div class="lab">A on</div>' + cell(g[1][0], 'A alone') + cell(g[1][1], 'both');
+}
+
+function barRow(label, v, cls) {
+  return '<div class="barrow"><span>' + label + '</span>' +
+    '<div class="bartrack"><div class="barfill ' + cls + '" style="width:' +
+    Math.round(v * 100) + '%"></div></div><span class="num">' + f4(v) + '</span></div>';
+}
+
+function render(sigma) {
+  const exact = exactPosterior(sigma);
+  const sva = structuredVariational(sigma);
+  $('sigmaVal').textContent = f2(sigma);
+  document.querySelectorAll('.sbtn').forEach(b =>
+    b.classList.toggle('on', Math.abs(Number(b.getAttribute('data-s')) - sigma) < 0.005));
+
+  // Chain diagram: exact P(on) per step as shading, observation row below.
+  let ch = '<div class="lab"></div>' +
+    Y.map((_, t) => '<div class="lab" style="text-align:center">step ' + (t + 1) + '</div>').join('');
+  const chainRow = (name, marg, cls) => '<div class="lab">' + name + '</div>' + marg.map(v =>
+    '<div class="state" style="background:color-mix(in srgb, var(--' + cls + ') ' +
+    Math.round(v * 65) + '%, var(--surface))">' + f4(v) + '<small>P(on | y), exact</small></div>').join('');
+  ch += chainRow('Source A (+1.0)', exact.margA, 'accent');
+  ch += chainRow('Source B (+0.8)', exact.margB, 'accent2');
+  ch += '<div class="lab">Observed y</div>' + Y.map(v =>
+    '<div class="state obs">' + f2(v) + '<small>one signal</small></div>').join('');
+  $('chains').innerHTML = ch;
+
+  $('exactGrid').innerHTML = gridHTML(exact.focus.grid);
+  $('exactGrid2').innerHTML = gridHTML(exact.focus.grid);
+  $('varGrid').innerHTML = gridHTML(sva.focus.grid);
+
+  $('condBars').innerHTML =
+    barRow('P(B on | y), overall', exact.focus.margB, '') +
+    barRow('P(B on | A on, y)', exact.focus.pBGivenAOn, 'warn') +
+    barRow('P(B on | A off, y)', exact.focus.pBGivenAOff, 'green');
+  const swing = exact.focus.pBGivenAOff - exact.focus.pBGivenAOn;
+  $('condOut').innerHTML = 'Knowing A swings P(B on) by <span class="big">' + f4(swing) +
+    '</span> at sigma = ' + f2(sigma) + '. In the prior the swing was exactly 0. ' +
+    'Covariance at step 2: exact <span class="big">' + f4(exact.focus.covariance) +
+    '</span>, variational <span class="big">0.0000</span> by construction.' +
+    (sigma <= 0.35 ? ' The observation is sharp, so the coupling is near its strongest.' :
+     sigma >= 0.9 ? ' The observation is swamped, so the posterior is drifting back to the independent prior.' :
+     ' At the notebook default, A on drops B from a coin flip to ' + f4(exact.focus.pBGivenAOn) + '.');
+
+  const row = (name, vals) => '<tr><td>' + name + '</td>' +
+    vals.map(v => '<td class="num">' + f4(v) + '</td>').join('') + '</tr>';
+  $('margTable').innerHTML =
+    row('Exact A', exact.margA) + row('Variational A', sva.margA) +
+    row('Exact B', exact.margB) + row('Variational B', sva.margB);
+  $('varOut').innerHTML = 'Fixed point reached in <span class="big">' + sva.iterations +
+    ' iterations</span>. At step 2 the exact marginals are A ' + f4(exact.focus.margA) +
+    ' and B ' + f4(exact.focus.margB) + '; Q says A ' + f4(sva.focus.margA) + ' and B ' +
+    f4(sva.focus.margB) + '. KL(Q || exact posterior) is <span class="big">' +
+    f4(sva.klBits) + ' bits</span> over the 4-step sequence, which is the gap between the ' +
+    'exact log evidence (' + f4(exact.logEvidence) + ') and the variational lower bound on it.';
+}
+
+$('complexityTable').innerHTML = complexityRows().map(r =>
+  '<tr><td class="num">' + r.M + '</td><td class="num">' + r.jointStates.toLocaleString('en-US') +
+  '</td><td class="num">' + r.flatTransitionEntries.toLocaleString('en-US') +
+  '</td><td class="num">' + r.exactWorkT100.toLocaleString('en-US') +
+  '</td><td class="num">' + r.factorialTransitionEntries + '</td></tr>').join('');
+
+$('sigma').addEventListener('input', e => render(Number(e.target.value)));
+document.querySelectorAll('.sbtn').forEach(b => b.onclick = () => {
+  const s = Number(b.getAttribute('data-s'));
+  $('sigma').value = s;
+  render(s);
+});
+render(SIGMA_DEFAULT);
+</script>
+</body>
+</html>
