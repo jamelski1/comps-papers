@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factorization Lab: Koren, Bell and Volinsky 2009, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --warn: #b45309; --new: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --warn: #fbbf24; --new: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button.chipbtn { background: transparent; color: var(--text); border-color: var(--border); padding: 7px 13px; }
+  button.chipbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; line-height: 1.5; }
+  .status .big { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  td.hole { color: var(--warn); text-align: center; }
+  td.held { color: var(--warn); text-align: center; font-weight: bold; outline: 2px solid var(--warn); outline-offset: -2px; }
+  td.rate { text-align: center; }
+  td.pred { text-align: center; color: var(--accent2); }
+  td.predheld { text-align: center; color: var(--warn); font-weight: bold; }
+  .vec { font-variant-numeric: tabular-nums; font-size: 15.5px; line-height: 1.6; word-break: break-word; }
+  input[type=range] { width: 220px; accent-color: var(--accent); }
+  label { font-size: 15px; }
+  .barwrap { height: 14px; background: var(--surface2); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; margin: 8px 0; }
+  .bar { height: 100%; background: var(--accent); width: 100%; transition: width 0.12s linear; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Factorization Lab</h1>
+  <p class="sub">Koren, Bell and Volinsky (2009), small enough to run in your browser. Give every user and every movie a short vector of <b>latent factors</b>, hidden characteristics nobody labels, and predict a rating as the global average plus a user bias plus an item bias plus the dot product of the two vectors. The table, the starting vectors, and the training rule here are the same ones as the companion notebook, so every number matches: training RMSE <b>1.567</b> at the random start, <b>0.343</b> after 100 epochs, and the held-out rating predicted at <b>3.76</b> against a true 4.</p>
+
+  <div class="card">
+    <h2>Four words to nail down first</h2>
+    <p class="beats"><b>Latent factor</b>: a hidden characteristic that helps explain ratings, like amount of action or quirkiness; the model discovers whatever dimensions fit, and some end up uninterpretable. <b>Factor vector</b>: one user or movie described by its numbers on those factors, length 2 here and 20 to 100 in the paper's real systems. <b>Bias</b>: a plain tendency, generous user or broadly liked movie, that is not about the match. <b>Regularization</b>: a penalty, strength lambda, on large parameter values, so the model learns patterns instead of memorizing.</p>
+  </div>
+
+  <div class="card">
+    <h2>The toy table: 5 users, 6 movies, one rating held out</h2>
+    <p class="beats"><b>This is what we start with:</b> the same ratings table as paper 8, ratings from 1 to 5, a dot wherever a user has not rated a movie. The <b>?</b> is Eve's rating of Night Verdict, set aside before training and never shown to the model; it is the exam at the end. Training learns from the other 22 known ratings only. The holes are never filled in during training, which is the paper's central move against old SVD practice.</p>
+    <div id="tableOut"></div>
+    <div class="status" id="tableStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 1: The model before training</h2>
+    <p class="beats"><b>This is what we have:</b> every user and movie starts with a small random factor vector (seed 7 in the notebook), every bias starts at zero, and the prediction rule is mu + b<sub>u</sub> + b<sub>i</sub> + p<sub>u</sub> &middot; q<sub>i</sub>, the paper's Equation 4. The paper's bias example to keep in your pocket: mu = 3.7, Titanic runs 0.5 above average, Joe rates 0.3 below, so Joe on Titanic starts at 3.7 + 0.5 - 0.3 = 3.9 before any interaction term.</p>
+    <div id="factorsOut"></div>
+    <div class="status" id="beforeOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 2: Train, and watch RMSE fall</h2>
+    <p class="beats"><b>This is what we do:</b> stochastic gradient descent, the method Simon Funk popularized during the Netflix Prize. Loop through the 22 known ratings; for each one, predict, compute the error, and nudge both biases and both factor vectors a step of size 0.02 in the direction that shrinks the error, with a small pull toward zero from regularization. One pass is an epoch. Press train and watch 100 epochs run live. Then move the lambda slider or switch the biases off and train again: less regularization always wins on training RMSE, which is exactly why lambda is chosen by cross-validation on held-out ratings, never by training error.</p>
+    <div class="row">
+      <button id="trainBtn">Train 100 epochs</button>
+      <button id="resetBtn" class="secondary">Reset</button>
+      <label>lambda <input type="range" id="lambdaSlider" min="0" max="4" step="1" value="2"> <span class="num" id="lambdaOut">0.1</span></label>
+      <button id="biasBtn" class="chipbtn on">Biases on</button>
+    </div>
+    <div class="barwrap"><div class="bar" id="rmseBar"></div></div>
+    <div class="status" id="trainOut">Not trained yet. Training RMSE starts at 1.567, barely worse than predicting the global mean for everything (1.565), because the random vectors know nothing.</div>
+  </div>
+
+  <div class="card">
+    <h2>Step 3: Predicted ratings for the missing entries</h2>
+    <p class="beats"><b>This is what this is:</b> once the vectors are learned, a dot product exists for every user and movie pair, rated or not, so every hole gets a prediction. Green cells are the holes; the outlined cell is the held-out rating, revealed underneath. Watch Eve on Space Chase: the raw prediction can fall outside the 1 to 5 scale, because nothing in the objective forbids it, and real systems clip it. Ana on Steel Harbor is the hole paper 8 estimated at 3.91 user-based, 4.56 item-based, 3.25 content-based, and 3.58 hybrid.</p>
+    <div id="predOut"><p class="beats">Train the model first.</p></div>
+    <div class="status" id="heldOut"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 4: Implicit feedback, the SVD++ sketch</h2>
+    <p class="beats"><b>This is what we do:</b> explicit ratings are sparse, but behavior is everywhere. Give each movie a second vector x<sub>i</sub> for implicit feedback, and represent the user also by the normalized sum of x<sub>i</sub> over N(u), the movies they implicitly preferred, scaled by |N(u)|<sup>-0.5</sup> so long histories do not swamp short ones. That is the paper's Equation 6, known in the literature as SVD++. A user who rated nothing but watched plenty still gets a vector. On Netflix data this addition moved RMSE from about 0.901 to about 0.891.</p>
+    <div class="row"><button id="svdBtn">Show the implicit term for Ana</button></div>
+    <div class="status" id="svdOut">Train the model first, then add the implicit term.</div>
+  </div>
+
+  <div class="card">
+    <h2>The paper's numbers, to have ready</h2>
+    <p class="beats">The Netflix Prize: more than 100 million training ratings, about 500,000 customers, more than 17,000 movies, about 3 million held-out ratings scored by RMSE, $1 million for a 10 percent improvement. Netflix's own system scored RMSE 0.9514; the prize required 0.8563. The authors' BellKor team won the 2007 Progress Prize at 8.43 percent better than Netflix and, with Big Chaos, the 2008 prize at 9.46 percent. Their entry blended more than 100 predictor sets, mostly factorization variants.</p>
+    <table>
+      <thead><tr><th>Model (Figure 4, largest plotted size)</th><th>RMSE, approx.</th><th>What it adds</th></tr></thead>
+      <tbody>
+        <tr><td>Plain factorization</td><td class="num">0.902</td><td>dot product only</td></tr>
+        <tr><td>With biases</td><td class="num">0.901</td><td>mu + b<sub>u</sub> + b<sub>i</sub> before the interaction</td></tr>
+        <tr><td>With implicit feedback</td><td class="num">0.891</td><td>SVD++ user profile from behavior</td></tr>
+        <tr><td>With temporal dynamics</td><td class="num">0.882 / 0.880</td><td>b<sub>i</sub>(t), b<sub>u</sub>(t), p<sub>u</sub>(t); taste and popularity drift</td></tr>
+        <tr><td>Netflix's own system</td><td class="num">0.9514</td><td>the baseline to beat by 10 percent</td></tr>
+        <tr><td>Grand prize target</td><td class="num">0.8563</td><td>no single model got there; blending did the rest</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Limitations, and the critique to know cold</h2>
+    <p class="beats"><b>Cold start survives.</b> A new user or item has no ratings, so its vector and bias are unlearned; the model falls back to the global mean plus the other side's bias. Implicit feedback softens that, it does not solve it.</p>
+    <p class="beats"><b>The factors are not identified.</b> Rotate or rescale all user and item vectors together and every prediction is unchanged, so the readable axes in the paper's Figure 3 are one convenient orientation, evidence of real structure but not discovered genre labels.</p>
+    <p class="beats"><b>Accuracy is not usefulness.</b> Squared error on ratings users chose to give rewards safe, obvious recommendations, the paper 8 critique, and predictions can leave the 1 to 5 scale unless clipped.</p>
+    <p class="beats"><b>The balanced answer.</b> Factorization beat classic nearest-neighbor methods on the largest public dataset of its era, in a compact model that absorbs biases, implicit feedback, temporal drift, and confidence levels by adding terms. That combination, accuracy plus flexibility, is why it became the dominant methodology in collaborative filtering.</p>
+  </div>
+
+  <p class="foot">A small sketch, not a replication: the paper's Netflix data held more than 100 million ratings; this lab uses 5 invented users and 6 movies, the same toy table, starting vectors, and training rule as the companion notebook (matrix-factorization.ipynb). Everything runs on your device; no data leaves the page. Companion to Koren, Bell and Volinsky (2009), "Matrix Factorization Techniques for Recommender Systems," IEEE Computer.</p>
+</div>
+
+<script>
+// Factorization Lab core: Koren, Bell and Volinsky (2009) on a toy ratings table.
+// The same 5 x 6 ratings table, the same starting factor vectors (seed 7 in the
+// notebook), and the same training rule as the companion notebook
+// (matrix-factorization.ipynb), so the numbers match: training RMSE 1.567 at the
+// start, 0.343 after 100 epochs, held-out Eve/Night Verdict predicted 3.76 (true 4).
+// Plain JavaScript, no dependencies. Works in the browser and in Node for testing.
+
+const USERS = ["Ana", "Ben", "Cara", "Dan", "Eve"];
+const MOVIES = ["Space Chase", "Laugh Riot", "Quiet River", "Steel Harbor", "Banana Split", "Night Verdict"];
+// null means: not rated yet. The holes are the job.
+const R = [
+  [5,    4,    2,    null, null, 1],
+  [5,    4,    1,    5,    null, 2],
+  [1,    2,    5,    2,    null, 5],
+  [4,    5,    2,    4,    5,    null],
+  [null, 1,    4,    null, 2,    4],
+];
+// One known rating is set aside before training and only revealed at the end.
+const HELD = { u: 4, j: 5, truth: 4 };   // Eve, Night Verdict
+
+// Starting factor vectors: numpy default_rng(7).normal(0, 0.1), users first,
+// then movies, exactly as the notebook draws them. 2 latent factors.
+const INIT_P = [
+  [0.00012301533574825743, 0.02987455375084699],
+  [-0.027413785536221758, -0.08905918387572742],
+  [-0.04546707851717226, -0.09916465549964625],
+  [0.006014360259743849, 0.13402152455545335],
+  [-0.04922065185513297, -0.062047489981994046],
+];
+const INIT_Q = [
+  [0.04898420501851983, 0.03568870081600608],
+  [0.010541424899789856, -0.09304680447082048],
+  [-0.0029251822463273493, 0.06953031944582878],
+  [-0.1344214547285082, -0.04576157610402182],
+  [-0.1901222739800844, -0.1289537739784976],
+  [-0.18417350377917324, -0.02350911310746813],
+];
+// Implicit-feedback item vectors for the SVD++ sketch: default_rng(11).normal(0, 0.1).
+const INIT_X = [
+  [0.003419276725318417, 0.13597475403099618],
+  [0.12247210785859325, -0.05103070767876675],
+  [-0.02979695111064471, -0.052738419303342526],
+  [0.056972635757196015, -0.00560644390456176],
+  [0.07468856162565439, -0.18473247989741096],
+  [0.15665487746995208, -0.009643216015562055],
+];
+
+const DEFAULTS = { lr: 0.02, lambda: 0.1, epochs: 100, useBias: true };
+
+function isRated(x) { return x !== null && x !== undefined; }
+function isHeld(u, j) { return u === HELD.u && j === HELD.j; }
+
+// The 22 ratings the model is allowed to learn from, in row-major order.
+function knownEntries() {
+  const out = [];
+  for (let u = 0; u < USERS.length; u++)
+    for (let j = 0; j < MOVIES.length; j++)
+      if (isRated(R[u][j]) && !isHeld(u, j)) out.push({ u, j, r: R[u][j] });
+  return out;
+}
+function globalMean() {
+  const k = knownEntries();
+  return k.reduce((a, e) => a + e.r, 0) / k.length;
+}
+
+function createModel(opts) {
+  const o = Object.assign({}, DEFAULTS, opts || {});
+  return {
+    mu: globalMean(),
+    P: INIT_P.map(v => v.slice()),
+    Q: INIT_Q.map(v => v.slice()),
+    bu: USERS.map(() => 0),
+    bi: MOVIES.map(() => 0),
+    lr: o.lr, lambda: o.lambda, useBias: o.useBias,
+    epoch: 0,
+  };
+}
+
+// r_hat = mu + b_u + b_i + p_u . q_i   (the paper's Equation 4)
+function predict(model, u, j) {
+  const dot = model.P[u][0] * model.Q[j][0] + model.P[u][1] * model.Q[j][1];
+  return model.mu + (model.useBias ? model.bu[u] + model.bi[j] : 0) + dot;
+}
+function dotOf(model, u, j) {
+  return model.P[u][0] * model.Q[j][0] + model.P[u][1] * model.Q[j][1];
+}
+function rmse(model) {
+  const k = knownEntries();
+  let s = 0;
+  for (const e of k) { const d = e.r - predict(model, e.u, e.j); s += d * d; }
+  return Math.sqrt(s / k.length);
+}
+
+// One epoch of stochastic gradient descent over the known ratings, in the
+// notebook's fixed order. Each update uses the vectors as they were before
+// this rating, for both sides.
+function trainEpoch(model) {
+  for (const e of knownEntries()) {
+    const err = e.r - predict(model, e.u, e.j);
+    const pu = model.P[e.u].slice(), qi = model.Q[e.j].slice();
+    if (model.useBias) {
+      model.bu[e.u] += model.lr * (err - model.lambda * model.bu[e.u]);
+      model.bi[e.j] += model.lr * (err - model.lambda * model.bi[e.j]);
+    }
+    for (let f = 0; f < 2; f++) {
+      model.P[e.u][f] += model.lr * (err * qi[f] - model.lambda * pu[f]);
+      model.Q[e.j][f] += model.lr * (err * pu[f] - model.lambda * qi[f]);
+    }
+  }
+  model.epoch += 1;
+  return rmse(model);
+}
+
+function trainModel(opts) {
+  const o = Object.assign({}, DEFAULTS, opts || {});
+  const model = createModel(o);
+  const initialRmse = rmse(model);
+  const history = [{ epoch: 0, rmse: initialRmse }];
+  for (let ep = 1; ep <= o.epochs; ep++) {
+    const r = trainEpoch(model);
+    if ([1, 2, 5, 10, 25, 50, 100].includes(ep) || ep === o.epochs) history.push({ epoch: ep, rmse: r });
+  }
+  return { model, initialRmse, finalRmse: rmse(model), history };
+}
+
+// SVD++ sketch (the paper's Equation 6, implicit part only): the user's vector
+// is enhanced by the normalized sum of implicit item vectors over the movies
+// they rated at all, watched-ness regardless of the stars given.
+function implicitDemo(model, u, j) {
+  const rated = [];
+  for (let k = 0; k < MOVIES.length; k++) if (isRated(R[u][k]) && !isHeld(u, k)) rated.push(k);
+  const scale = Math.pow(rated.length, -0.5);
+  const add = [0, 0];
+  for (const k of rated) { add[0] += INIT_X[k][0]; add[1] += INIT_X[k][1]; }
+  add[0] *= scale; add[1] *= scale;
+  const enhanced = [model.P[u][0] + add[0], model.P[u][1] + add[1]];
+  const dot = enhanced[0] * model.Q[j][0] + enhanced[1] * model.Q[j][1];
+  const pred = model.mu + (model.useBias ? model.bu[u] + model.bi[j] : 0) + dot;
+  return { rated, scale, add, enhanced, pred, basePred: predict(model, u, j) };
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { USERS, MOVIES, R, HELD, INIT_P, INIT_Q, INIT_X, DEFAULTS,
+    isRated, isHeld, knownEntries, globalMean, createModel, predict, dotOf,
+    rmse, trainEpoch, trainModel, implicitDemo };
+}
+
+</script>
+<script>
+const LAMBDAS = [0, 0.02, 0.1, 0.5, 2];
+let useBias = true;
+let model = createModel({ lambda: 0.1, useBias: true });
+let timer = null;
+const f2 = x => x.toFixed(2);
+const f3 = x => x.toFixed(3);
+const sg = x => (x >= 0 ? '+' : '') + x.toFixed(3);
+const $ = id => document.getElementById(id);
+const vec = v => '[' + sg(v[0]) + ', ' + sg(v[1]) + ']';
+
+function renderTable() {
+  let s = '<table><thead><tr><th></th>' + MOVIES.map(m => '<th>' + m + '</th>').join('') + '</tr></thead><tbody>';
+  R.forEach((row, u) => {
+    s += '<tr><th>' + USERS[u] + '</th>';
+    row.forEach((x, j) => {
+      if (isHeld(u, j)) s += '<td class="held">?</td>';
+      else if (x === null) s += '<td class="hole">.</td>';
+      else s += '<td class="rate">' + x + '</td>';
+    });
+    s += '</tr>';
+  });
+  s += '</tbody></table>';
+  $('tableOut').innerHTML = s;
+  $('tableStatus').innerHTML = 'Training sees <span class="big">22</span> known ratings. Global mean mu = <span class="num">' +
+    f3(globalMean()) + '</span>. Predicting mu for everything gives training RMSE <span class="num">1.565</span>; that is the number to beat.';
+}
+
+function renderFactors() {
+  let s = '<table><thead><tr><th>User</th><th>p<sub>u</sub></th><th>b<sub>u</sub></th><th>Movie</th><th>q<sub>i</sub></th><th>b<sub>i</sub></th></tr></thead><tbody>';
+  for (let k = 0; k < 6; k++) {
+    s += '<tr>';
+    if (k < 5) s += '<td>' + USERS[k] + '</td><td class="num">' + vec(model.P[k]) + '</td><td class="num">' + sg(model.bu[k]) + '</td>';
+    else s += '<td></td><td></td><td></td>';
+    s += '<td>' + MOVIES[k] + '</td><td class="num">' + vec(model.Q[k]) + '</td><td class="num">' + sg(model.bi[k]) + '</td></tr>';
+  }
+  s += '</tbody></table>';
+  $('factorsOut').innerHTML = s;
+}
+
+function renderBefore() {
+  $('beforeOut').innerHTML = 'One prediction by hand, Ana on Steel Harbor: mu <span class="num">' + f3(model.mu) +
+    '</span> + b<sub>Ana</sub> <span class="num">' + sg(model.bu[0]) + '</span> + b<sub>Steel Harbor</sub> <span class="num">' + sg(model.bi[3]) +
+    '</span> + dot <span class="num">' + sg(dotOf(model, 0, 3)) + '</span> = <span class="big">' + f2(predict(model, 0, 3)) + '</span>. ' +
+    (model.epoch === 0 ? 'Before training that is just the global mean wearing a costume. Training is what turns these vectors into taste.'
+                       : 'After ' + model.epoch + ' epochs the four terms have separated: generosity in the biases, taste in the dot product.');
+}
+
+function renderPreds() {
+  let s = '<table><thead><tr><th></th>' + MOVIES.map(m => '<th>' + m + '</th>').join('') + '</tr></thead><tbody>';
+  R.forEach((row, u) => {
+    s += '<tr><th>' + USERS[u] + '</th>';
+    row.forEach((x, j) => {
+      const p = predict(model, u, j);
+      if (isHeld(u, j)) s += '<td class="predheld">' + f2(p) + '</td>';
+      else if (x === null) s += '<td class="pred">' + f2(p) + '</td>';
+      else s += '<td class="rate">' + f2(p) + ' <span style="color:var(--muted)">(' + x + ')</span></td>';
+    });
+    s += '</tr>';
+  });
+  s += '</tbody></table>';
+  $('predOut').innerHTML = s;
+  const hp = predict(model, HELD.u, HELD.j);
+  $('heldOut').innerHTML = 'Held-out reveal: Eve on Night Verdict, true rating <span class="big">' + HELD.truth +
+    '</span>, predicted <span class="big">' + f2(hp) + '</span>, error <span class="num">' + sg(HELD.truth - hp) + '</span> stars. ' +
+    'Ana on Steel Harbor: <span class="big">' + f2(predict(model, 0, 3)) + '</span> (mu ' + f3(model.mu) + ' + b<sub>Ana</sub> ' + sg(model.bu[0]) +
+    ' + b<sub>Steel Harbor</sub> ' + sg(model.bi[3]) + ' + dot ' + sg(dotOf(model, 0, 3)) + ').' +
+    (predict(model, 4, 0) < 1 ? ' Eve on Space Chase predicts ' + f2(predict(model, 4, 0)) + ', below the scale; clip it to 1 in production.' : '');
+}
+
+function reset() {
+  if (timer) { clearInterval(timer); timer = null; }
+  const lam = LAMBDAS[Number($('lambdaSlider').value)];
+  $('lambdaOut').textContent = String(lam);
+  model = createModel({ lambda: lam, useBias: useBias });
+  $('rmseBar').style.width = '100%';
+  $('trainBtn').disabled = false;
+  $('trainOut').innerHTML = 'Reset. Lambda = <span class="num">' + lam + '</span>, biases ' + (useBias ? 'on' : 'off') +
+    '. Training RMSE starts at <span class="num">' + f3(rmse(model)) + '</span>.';
+  $('predOut').innerHTML = '<p class="beats">Train the model first.</p>';
+  $('heldOut').textContent = '';
+  $('svdOut').textContent = 'Train the model first, then add the implicit term.';
+  renderFactors(); renderBefore();
+}
+
+$('trainBtn').onclick = () => {
+  if (timer) return;
+  reset();
+  $('trainBtn').disabled = true;
+  const startRmse = rmse(model);
+  timer = setInterval(() => {
+    let r = rmse(model);
+    for (let k = 0; k < 2 && model.epoch < 100; k++) r = trainEpoch(model);
+    $('rmseBar').style.width = Math.max(2, 100 * r / startRmse) + '%';
+    $('trainOut').innerHTML = 'Epoch <span class="num">' + model.epoch + '</span> of 100: training RMSE <span class="big">' + f3(r) + '</span>.';
+    renderFactors(); renderBefore(); renderPreds();
+    if (model.epoch >= 100) {
+      clearInterval(timer); timer = null;
+      $('trainBtn').disabled = false;
+      const lam = LAMBDAS[Number($('lambdaSlider').value)];
+      $('trainOut').innerHTML = 'Done: 100 epochs, lambda = <span class="num">' + lam + '</span>, biases ' + (useBias ? 'on' : 'off') +
+        '. Training RMSE <span class="num">' + f3(startRmse) + '</span> to <span class="big">' + f3(r) + '</span>.' +
+        (lam === 0.1 && useBias ? ' Those are the notebook numbers exactly.' : ' Compare the held-out cell below, not just this training number: that is the cross-validation lesson.');
+    }
+  }, 60);
+};
+$('resetBtn').onclick = reset;
+$('lambdaSlider').oninput = reset;
+$('biasBtn').onclick = () => {
+  useBias = !useBias;
+  $('biasBtn').textContent = useBias ? 'Biases on' : 'Biases off';
+  $('biasBtn').classList.toggle('on', useBias);
+  reset();
+};
+$('svdBtn').onclick = () => {
+  if (model.epoch === 0) { $('svdOut').textContent = 'Train the model first, then add the implicit term.'; return; }
+  const d = implicitDemo(model, 0, 3);
+  $('svdOut').innerHTML = 'Ana rated ' + d.rated.length + ' movies in training (' + d.rated.map(k => MOVIES[k]).join(', ') +
+    '), so |N(Ana)| = ' + d.rated.length + ' and the scale is ' + d.rated.length + '<sup>-0.5</sup> = <span class="num">' + f2(d.scale) + '</span>. ' +
+    'Scaled implicit term <span class="num">' + vec(d.add) + '</span> added to p<sub>Ana</sub> <span class="num">' + vec(model.P[0]) +
+    '</span> gives the enhanced vector <span class="num">' + vec(d.enhanced) + '</span>. ' +
+    'Ana on Steel Harbor moves from <span class="num">' + f2(d.basePred) + '</span> to <span class="big">' + f2(d.pred) + '</span>. ' +
+    'The x vectors here are untrained, so the shift shows mechanics, not an improvement; in the paper they are learned jointly, and that is where the 0.901 to 0.891 drop came from.';
+};
+
+renderTable();
+reset();
+</script>
+</body>
+</html>
