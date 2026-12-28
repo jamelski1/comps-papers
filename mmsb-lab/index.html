@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMSB Lab: Airoldi, Blei, Fienberg and Xing 2008, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --warn: #b45309;
+    --g1: #2563eb; --g2: #d97706;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --warn: #fbbf24;
+      --g1: #6ea8fe; --g2: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.chipbtn { background: transparent; color: var(--text); border-color: var(--border); padding: 7px 13px; }
+  button.chipbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; line-height: 1.5; }
+  .status .big, .big { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; }
+  .membar { display: flex; height: 18px; border-radius: 5px; overflow: hidden; border: 1px solid var(--border); min-width: 180px; }
+  .membar .s1 { background: var(--g1); }
+  .membar .s2 { background: var(--g2); }
+  .legend { font-size: 13.5px; color: var(--muted); margin: 4px 0 0; }
+  .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: -1px; }
+  input[type="range"] { width: 260px; accent-color: var(--accent); }
+  td.heat { text-align: center; font-variant-numeric: tabular-nums; }
+  td.diag { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>MMSB Lab</h1>
+  <p class="sub">The Airoldi, Blei, Fienberg and Xing (2008) mixed membership stochastic blockmodel, small enough to run in your browser. Hard clustering files every node in exactly one community; real networks overlap. This model gives each node a membership vector, proportions over K latent groups, and lets every interaction draw a fresh role for the sender and for the receiver, with the edge probability read from a block matrix B at those two roles. The toy and numbers are the same ones as the companion notebook (mixed-membership-blockmodels.ipynb): 6 people, K = 2 groups, bridge node Eve at 50/50, Fay at 80/20, and a deliberately asymmetric B so direction matters.</p>
+
+  <div class="card">
+    <h2>Words to nail down first</h2>
+    <p class="beats">A <b>stochastic blockmodel</b> (SBM) assigns each node to exactly one latent <b>group</b> (block, role); the edge probability depends only on the two nodes' groups, through the K by K matrix <b>B</b>, where B[g, h] is the probability of an edge from a group-g sender to a group-h receiver. A <b>membership vector</b> pi is a node's proportions over the groups, summing to 1; <b>mixed membership</b> lets it spread across groups, and a one-hot vector like [1, 0] is the old SBM case. An <b>indicator</b> is the single role drawn for one interaction: each directed pair draws a sender role from the sender's pi and a receiver role from the receiver's pi. Each pi is itself drawn from a <b>Dirichlet</b> distribution with parameter alpha; small alpha means nearly pure memberships, large alpha means evenly mixed. The <b>posterior</b> over the hidden pi vectors and indicators cannot be computed exactly, so the paper uses <b>variational inference</b>: a factorized, mean-field approximation optimized inside an EM loop.</p>
+  </div>
+
+  <div class="card">
+    <h2>The toy: six people, two groups, one bridge</h2>
+    <p class="beats"><b>This is what we start with:</b> Alice and Ben pure group 1, Carol and Dan pure group 2, Eve the 50/50 bridge, Fay leaning group 1 at 80/20. B says group 1 is dense internally (0.80), group 2 moderately dense (0.60), group 1 reaches toward group 2 sometimes (0.20), and group 2 almost never reaches back (0.05). <b>This is what we do:</b> drag Eve's slider. At 50/50 she is the notebook's bridge; at either end she is filed hard into one group, the SBM special case, and her edge probabilities snap to single entries of B. Watch her row and column of the probability matrix: mixed, they are intermediate toward both communities; hard, one community becomes a stranger.</p>
+    <div id="memTable"></div>
+    <p class="legend"><span class="swatch" style="background:var(--g1)"></span>group 1 share<span class="swatch" style="background:var(--g2)"></span>group 2 share</p>
+    <div class="row">
+      <label for="eveSlider">Eve's group 1 share: <span class="num" id="eveShare">0.50</span></label>
+      <input type="range" id="eveSlider" min="0" max="1" step="0.05" value="0.5">
+      <button class="chipbtn" id="eveReset">Back to 50/50</button>
+    </div>
+    <div id="probTable"></div>
+    <div class="status" id="eveStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 1: The double sum, term by term</h2>
+    <p class="beats"><b>This is what we start with:</b> one directed pair. The sender draws a role from its own pi, the receiver draws a role from theirs, and the edge is a coin flip with probability B at the two drawn roles. We do not observe the roles, so the marginal edge probability averages over all four role pairs: pi_sender[g] times pi_receiver[h] times B[g, h], summed. In shorthand, pi_p transposed times B times pi_q. <b>This is what we do:</b> pick a pair and read the four terms. Eve to Alice is 0.425, Alice to Eve is 0.50: same pair, opposite directions, different numbers, because B is asymmetric and the two ends average over different things.</p>
+    <div class="row" id="pairBtns"></div>
+    <div id="termTable"></div>
+    <div class="status" id="pairStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 2: Inference, which role was Eve acting in?</h2>
+    <p class="beats"><b>This is what we start with:</b> an observed edge, or its absence, and pi and B treated as known. Bayes' rule weights Eve's two possible roles by prior times likelihood. Eve to Carol present: role 1 gets 0.5 x 0.20, role 2 gets 0.5 x 0.60, so she was probably acting as group 2, posterior 0.75. Absent, the weights flip and she was probably acting as group 1, posterior 2/3. Eve to Alice present, she was almost surely group 1, 0.941. One node, different partners, different inferred roles: the context dependence no hard clustering can produce. <b>This is what we do:</b> flip the observation and watch the posterior. In the paper this exact one-pair calculation becomes the variational phi parameters, approximated jointly across all pairs because the true posterior couples everything through shared nodes.</p>
+    <div class="row">
+      <button class="chipbtn postbtn on" data-p="4" data-q="2" data-y="1">Eve to Carol, present</button>
+      <button class="chipbtn postbtn" data-p="4" data-q="2" data-y="0">Eve to Carol, absent</button>
+      <button class="chipbtn postbtn" data-p="4" data-q="0" data-y="1">Eve to Alice, present</button>
+    </div>
+    <div id="postTable"></div>
+    <div class="status" id="postStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 3: MMSB is LDA for networks</h2>
+    <p class="beats"><b>This is what we have:</b> the mapping to paper 10 on this list, worth saying exactly. Membership vector pi corresponds to a document's topic mixture theta. The per-interaction role indicator corresponds to the per-word topic assignment z, drawn fresh each time. The block matrix B corresponds to the topic-word distributions, the global parameters saying what each component does. Alpha is the Dirichlet prior in both. The one structural difference: in LDA each observation is generated from a single latent draw, while here each edge is generated from two draws belonging to two different nodes, so observations couple nodes together and the posterior does not factorize. Inference is variational EM in both: soft assignments in the E-step, parameter re-estimation in the M-step, local optima in both. Holding B fixed in the toy, the mixed memberships score the observed 12-edge network at log-likelihood -12.87, against -15.77 and -14.79 for the two hard filings of Eve and Fay.</p>
+  </div>
+
+  <div class="card">
+    <h2>What the paper showed</h2>
+    <p class="beats">Sampson's 18 monks: K = 3 by approximate BIC recovers the loyal opposition, young turks, and outcasts as corners of the membership simplex, with John Bosco and Gregory holding relations in all three groups, exactly the monks a hard model must misfile. Simulations at 100, 300, and 600 nodes with 4, 10, and 20 groups: variational EM recovers B and the memberships, the nested algorithm reaches the same likelihood peak faster, and held-out log-likelihood peaks at the true K. Sixty-nine students, grades 7 to 12, friendship nominations: K = 6 by BIC, alpha about 0.049 so memberships are mostly near-pure, rho about 0.936 so most absent nominations are sparsity rather than block structure, B nearly diagonal, blocks tracking grades with mixed students bridging adjacent ones. Eight hundred seventy-one yeast proteins from MIPS, most carrying multiple functional annotations, about 2.4 each: at K = 15 the memberships match the 15 curated functional categories, and held-out likelihood selects K = 50, suggesting finer structure, plausibly protein complexes, with predicted interactions enriched for functionally relevant pairs.</p>
+  </div>
+
+  <div class="card">
+    <h2>Limitations, and the critique to know cold</h2>
+    <p class="beats">K is fixed by the analyst and selected by held-out likelihood or BIC, not inferred under a prior. The basic model is binary edges; weighted, multi-relational, and temporal networks need real extension work because the inference updates change. Block labels are arbitrary, so permutations give identical likelihood, and at large K genuinely different memberships can fit almost equally well: the memberships are a summary, not a discovered truth. There are no node attributes and no geometry, so a hub who connects to everyone can distort memberships, the issue degree-corrected blockmodels later addressed. Inference is approximate and local: mean field understates posterior uncertainty and EM finds local optima, so initialization matters. The forward line to have ready: pi vectors are node embeddings with probabilistic semantics, constrained to the simplex and learned by likelihood, and B is an explicit model of how the latent dimensions interact, which modern embedding methods usually leave implicit.</p>
+  </div>
+
+  <p class="foot">Companion notebook: mixed-membership-blockmodels.ipynb, same toy, same numbers, with checkpoint questions. Paper: Airoldi, Blei, Fienberg and Xing, "Mixed Membership Stochastic Blockmodels," Journal of Machine Learning Research 9 (2008), paper 18 on the comps reading list.</p>
+</div>
+
+<script>
+// MMSB Lab core: Airoldi, Blei, Fienberg and Xing (2008), "Mixed
+// Membership Stochastic Blockmodels," on the same toy and the same
+// numbers as the companion notebook (mixed-membership-blockmodels.ipynb).
+// Six people, K = 2 latent groups, one 2x2 block matrix B, membership
+// vectors pi, a bridge node Eve at 50/50, and Fay at 80/20. The marginal
+// probability of a directed edge p -> q is the double sum over group
+// pairs, pi_p[g] * pi_q[h] * B[g][h], which is pi_p^T B pi_q.
+// Plain JavaScript, no dependencies. Works in the browser and in Node.
+
+const NAMES = ['Alice', 'Ben', 'Carol', 'Dan', 'Eve', 'Fay'];
+const GROUPS = ['Group 1', 'Group 2'];
+
+// B[g][h] = probability of a directed edge from a sender acting in
+// group g to a receiver acting in group h. Deliberately asymmetric:
+// group 1 reaches toward group 2 (0.20) far more than group 2 reaches
+// back (0.05), so direction matters and p -> q need not equal q -> p.
+const B = [[0.80, 0.20],
+           [0.05, 0.60]];
+
+// Membership vectors. Alice and Ben are pure group 1, Carol and Dan pure
+// group 2, Eve is the 50/50 bridge, Fay leans group 1 at 80/20. Pure
+// one-hot vectors are the ordinary stochastic blockmodel special case.
+const PI = [[1.0, 0.0],
+            [1.0, 0.0],
+            [0.0, 1.0],
+            [0.0, 1.0],
+            [0.5, 0.5],
+            [0.8, 0.2]];
+
+// One observed directed adjacency matrix for the toy (12 edges, no
+// self-edges). Used only to compare log-likelihoods of the mixed toy
+// against hard assignments of Eve and Fay, with B held fixed.
+const Y = [[0, 1, 0, 0, 1, 1],
+           [1, 0, 0, 0, 0, 1],
+           [0, 0, 0, 1, 1, 0],
+           [0, 0, 1, 0, 0, 0],
+           [1, 0, 1, 0, 0, 0],
+           [1, 0, 0, 0, 1, 0]];
+
+// The four terms of the double sum for edge p -> q, as a 2x2 table:
+// terms[g][h] = pi_p[g] * pi_q[h] * B[g][h]. Their sum is the marginal
+// edge probability. piOverride optionally replaces the membership
+// matrix (the lab's Eve slider and hard-assignment toggle use it).
+function edgeTerms(p, q, piOverride) {
+  const pi = piOverride || PI;
+  const terms = [[0, 0], [0, 0]];
+  for (let g = 0; g < 2; g++) {
+    for (let h = 0; h < 2; h++) {
+      terms[g][h] = pi[p][g] * pi[q][h] * B[g][h];
+    }
+  }
+  return terms;
+}
+function edgeProb(p, q, piOverride) {
+  const t = edgeTerms(p, q, piOverride);
+  return t[0][0] + t[0][1] + t[1][0] + t[1][1];
+}
+function probMatrix(piOverride) {
+  return NAMES.map((_, p) => NAMES.map((_, q) => edgeProb(p, q, piOverride)));
+}
+
+// Posterior over the pair of per-interaction role indicators, given the
+// observed edge value y (1 present, 0 absent) and treating pi and B as
+// known: proportional to pi_p[g] * pi_q[h] * B[g][h] if y = 1, and to
+// pi_p[g] * pi_q[h] * (1 - B[g][h]) if y = 0. This is the exact
+// one-pair calculation that the paper's variational phi parameters
+// approximate jointly across all pairs.
+function posteriorRoles(p, q, y, piOverride) {
+  const pi = piOverride || PI;
+  const w = [[0, 0], [0, 0]];
+  let total = 0;
+  for (let g = 0; g < 2; g++) {
+    for (let h = 0; h < 2; h++) {
+      const like = y === 1 ? B[g][h] : 1 - B[g][h];
+      w[g][h] = pi[p][g] * pi[q][h] * like;
+      total += w[g][h];
+    }
+  }
+  return { weights: w, total: total,
+           posterior: w.map(row => row.map(v => v / total)) };
+}
+
+// Membership matrix with Eve (index 4) replaced by [s, 1 - s]. s = 0.5
+// is the notebook toy; s = 1 or 0 forces her into one group, the hard
+// stochastic blockmodel assignment.
+function withEveShare(s) {
+  return PI.map((row, i) => i === 4 ? [s, 1 - s] : row.slice());
+}
+// Membership matrix with Eve and Fay both forced into group 1, or Eve
+// into group 2 and Fay into group 1: the two hard rivals in the
+// notebook's log-likelihood comparison.
+function hardMembership(eveGroup) {
+  return PI.map((row, i) => {
+    if (i === 4) return eveGroup === 0 ? [1, 0] : [0, 1];
+    if (i === 5) return [1, 0];
+    return row.slice();
+  });
+}
+
+// Log-likelihood of the observed Y under a membership matrix, B fixed,
+// summing over the 30 directed off-diagonal pairs.
+function logLikelihood(piOverride) {
+  const P = probMatrix(piOverride);
+  let ll = 0;
+  for (let p = 0; p < 6; p++) {
+    for (let q = 0; q < 6; q++) {
+      if (p === q) continue;
+      ll += Y[p][q] === 1 ? Math.log(P[p][q]) : Math.log(1 - P[p][q]);
+    }
+  }
+  return ll;
+}
+function expectedEdges(piOverride) {
+  const P = probMatrix(piOverride);
+  let total = 0;
+  for (let p = 0; p < 6; p++) {
+    for (let q = 0; q < 6; q++) {
+      if (p !== q) total += P[p][q];
+    }
+  }
+  return total;
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { NAMES, GROUPS, B, PI, Y, edgeTerms, edgeProb,
+    probMatrix, posteriorRoles, withEveShare, hardMembership,
+    logLikelihood, expectedEdges };
+}
+</script>
+<script>
+(function () {
+  var fmt = function (v, d) { return v.toFixed(d === undefined ? 3 : d); };
+
+  // --- Toy card: membership bars, Eve slider, probability matrix ---
+  var slider = document.getElementById('eveSlider');
+  function renderToy() {
+    var s = parseFloat(slider.value);
+    document.getElementById('eveShare').textContent = fmt(s, 2);
+    var pi = withEveShare(s);
+    var html = '<table><tr><th>Node</th><th>Membership pi</th><th></th></tr>';
+    NAMES.forEach(function (n, i) {
+      html += '<tr><td>' + n + '</td><td class="num">[' + fmt(pi[i][0], 2) + ', ' + fmt(pi[i][1], 2) + ']</td>' +
+        '<td><div class="membar"><div class="s1" style="width:' + (pi[i][0] * 100) + '%"></div>' +
+        '<div class="s2" style="width:' + (pi[i][1] * 100) + '%"></div></div></td></tr>';
+    });
+    html += '</table>';
+    document.getElementById('memTable').innerHTML = html;
+
+    var P = probMatrix(pi);
+    html = '<table><tr><th>P(edge), rows send</th>' +
+      NAMES.map(function (n) { return '<th class="heat">' + n + '</th>'; }).join('') + '</tr>';
+    NAMES.forEach(function (n, p) {
+      html += '<tr><td>' + n + '</td>' + P[p].map(function (v, q) {
+        return '<td class="heat' + (p === q ? ' diag' : '') + '">' + fmt(v) + '</td>';
+      }).join('') + '</tr>';
+    });
+    html += '</table>';
+    document.getElementById('probTable').innerHTML = html;
+
+    var st = document.getElementById('eveStatus');
+    if (s === 0.5) {
+      st.innerHTML = 'Eve the bridge: Eve to Alice <span class="big">0.425</span>, Alice to Eve <span class="big">0.500</span>, ' +
+        'Eve to Carol <span class="big">0.400</span>, Carol to Eve <span class="big">0.325</span>. ' +
+        'Intermediate toward both communities, in both directions. Expected edges in the whole toy: ' +
+        fmt(expectedEdges(pi)) + ' against 12 observed.';
+    } else if (s === 1 || s === 0) {
+      st.innerHTML = 'Eve filed hard into group ' + (s === 1 ? '1' : '2') + ', the SBM special case: Eve to Alice ' +
+        fmt(edgeProb(4, 0, pi)) + ', Eve to Carol ' + fmt(edgeProb(4, 2, pi)) +
+        '. One community is now home, the other is a stranger. The bridge is gone.';
+    } else {
+      st.innerHTML = 'Eve at [' + fmt(s, 2) + ', ' + fmt(1 - s, 2) + ']: Eve to Alice ' + fmt(edgeProb(4, 0, pi)) +
+        ', Alice to Eve ' + fmt(edgeProb(0, 4, pi)) + ', Eve to Carol ' + fmt(edgeProb(4, 2, pi)) +
+        ', Carol to Eve ' + fmt(edgeProb(2, 4, pi)) + '. Every value slides linearly with her share.';
+    }
+  }
+  slider.addEventListener('input', renderToy);
+  document.getElementById('eveReset').addEventListener('click', function () {
+    slider.value = '0.5'; renderToy();
+  });
+  renderToy();
+
+  // --- Step 1: double-sum terms for preset pairs (notebook toy, Eve 50/50) ---
+  var PAIRS = [[4, 0], [0, 4], [4, 2], [2, 4], [5, 2], [0, 2], [2, 0]];
+  var pairBtns = document.getElementById('pairBtns');
+  PAIRS.forEach(function (pr, i) {
+    var b = document.createElement('button');
+    b.className = 'chipbtn pairbtn' + (i === 0 ? ' on' : '');
+    b.textContent = NAMES[pr[0]] + ' to ' + NAMES[pr[1]];
+    b.addEventListener('click', function () {
+      pairBtns.querySelectorAll('.pairbtn').forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      renderPair(pr[0], pr[1]);
+    });
+    pairBtns.appendChild(b);
+  });
+  function renderPair(p, q) {
+    var t = edgeTerms(p, q);
+    var html = '<table><tr><th>Sender role</th><th>Receiver role</th><th>Term</th><th>Value</th></tr>';
+    for (var g = 0; g < 2; g++) {
+      for (var h = 0; h < 2; h++) {
+        html += '<tr><td>group ' + (g + 1) + '</td><td>group ' + (h + 1) + '</td>' +
+          '<td class="num">' + fmt(PI[p][g], 1) + ' x ' + fmt(PI[q][h], 1) + ' x B[' + g + ',' + h + ']=' + fmt(B[g][h], 2) + '</td>' +
+          '<td class="num">' + fmt(t[g][h]) + '</td></tr>';
+      }
+    }
+    html += '</table>';
+    document.getElementById('termTable').innerHTML = html;
+    document.getElementById('pairStatus').innerHTML =
+      'P(' + NAMES[p] + ' to ' + NAMES[q] + ') = <span class="big">' + fmt(edgeProb(p, q)) + '</span>' +
+      (p === 4 && q === 0 ? '. Half the time Eve acts as group 1, rate 0.80 to Alice; half as group 2, rate 0.05. The weighted average is 0.425.' : '') +
+      (p === 0 && q === 4 ? '. Now Eve\'s coin picks the column: Alice\'s row reads 0.80 toward a group-1 receiver, 0.20 toward group-2. Average 0.50, not 0.425. Direction matters.' : '') +
+      (p === 0 && q === 2 ? '. Both pure: the double sum collapses to the single entry B[0,1]. The SBM is the one-hot special case.' : '') +
+      (p === 2 && q === 0 ? '. Both pure, reverse direction: B[1,0] = 0.05 against 0.20 the other way. B is asymmetric.' : '');
+  }
+  renderPair(4, 0);
+
+  // --- Step 2: exact one-pair role posterior ---
+  function renderPost(p, q, y) {
+    var r = posteriorRoles(p, q, y);
+    var html = '<table><tr><th></th><th>Receiver role group 1</th><th>Receiver role group 2</th></tr>';
+    for (var g = 0; g < 2; g++) {
+      html += '<tr><td>Sender role group ' + (g + 1) + '</td>' +
+        '<td class="num">' + fmt(r.posterior[g][0]) + '</td>' +
+        '<td class="num">' + fmt(r.posterior[g][1]) + '</td></tr>';
+    }
+    html += '</table>';
+    document.getElementById('postTable').innerHTML = html;
+    var eveG1 = r.posterior[0][0] + r.posterior[0][1];
+    document.getElementById('postStatus').innerHTML =
+      'Posterior: Eve was acting as group 1 with probability <span class="big">' + fmt(eveG1) +
+      '</span>, group 2 with probability <span class="big">' + fmt(1 - eveG1) + '</span>. ' +
+      'The unnormalized weights sum to ' + fmt(r.total) + ', exactly ' +
+      (y === 1 ? 'the marginal edge probability from Step 1' : 'one minus the marginal edge probability') +
+      ': inference and prediction are two readings of one table.';
+  }
+  document.querySelectorAll('.postbtn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.postbtn').forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      renderPost(parseInt(b.dataset.p, 10), parseInt(b.dataset.q, 10), parseInt(b.dataset.y, 10));
+    });
+  });
+  renderPost(4, 2, 1);
+})();
+</script>
+</body>
+</html>
