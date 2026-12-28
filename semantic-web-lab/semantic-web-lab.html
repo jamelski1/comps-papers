@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Semantic Web Lab: Berners-Lee, Hendler and Lassila 2001, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --warn: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --warn: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.chipbtn { background: transparent; color: var(--text); border-color: var(--border); padding: 7px 13px; }
+  button.chipbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; line-height: 1.5; }
+  .status .big, .big { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  svg.plot { width: 100%; height: auto; display: block; margin: 10px 0; }
+  .legend { font-size: 13.5px; color: var(--muted); margin: 4px 0 0; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; }
+  .doclist { margin: 8px 0; padding: 0; list-style: none; }
+  .doclist li { border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; margin: 7px 0; font-size: 15px; }
+  .doclist li.hit { border-color: var(--accent2); background: var(--surface2); }
+  .doclist .did { color: var(--muted); font-size: 13px; }
+  .stack { margin: 14px 0 6px; }
+  .layer { border: 1px solid var(--border); border-radius: 8px; padding: 9px 14px; margin: 6px auto;
+    background: var(--surface2); font-size: 15px; line-height: 1.45; }
+  .layer b { font-size: 15.5px; }
+  .layer .tag { float: right; color: var(--muted); font-size: 13px; }
+  .layer.future { border-style: dashed; }
+  @media (max-width: 620px) {
+    .layer .tag { float: none; display: block; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Semantic Web Lab</h1>
+  <p class="sub">The Berners-Lee, Hendler and Lassila (2001) vision, small enough to run in your browser. Today's web is documents for humans; machines can fetch pages but not reliably use what they say. The paper proposes content with machine-readable meaning: statements as RDF triples naming things with URIs, ontologies defining the terms and stating inference rules, and software agents on top carrying out multi-step tasks, like Lucy and Pete's agents arranging their mother's specialist visit and biweekly physical therapy. The toys and numbers are the same ones as the companion notebook (semantic-web.ipynb): three documents that all mention "Cook," and a tiny university of 14 fact triples plus 3 ontology triples, where inference derives 7 more and turns empty query answers into full ones.</p>
+
+  <div class="card">
+    <h2>Words to nail down first</h2>
+    <p class="beats"><b>Markup</b> is notation around content; HTML says how a page looks, not what it means. A <b>URI</b> is a globally unique name for a thing, written like a web address, usable for people, courses, concepts, and verbs alike. <b>RDF</b> states facts as <b>triples</b>: subject, predicate, object, as in (Alice, teaches, IS 809). A set of triples is a <b>triple store</b>, drawn as a graph it is a small <b>knowledge graph</b>. An <b>ontology</b> formally defines relations among terms: a <b>taxonomy</b> of classes and subclasses plus <b>inference rules</b>. A <b>triple pattern</b> has variables in some slots, (?who, teaches, ?course); <b>querying</b> finds the <b>bindings</b> that make it match, and several patterns join on shared variables. <b>Forward chaining</b> applies every rule to everything known, adds what is new, and repeats to a fixpoint, the <b>closure</b>. An <b>agent</b> is software running without constant supervision toward a user's goals. The paper's end goal is agents; triples, ontologies, and inference are the means.</p>
+  </div>
+
+  <div class="card">
+    <h2>The toy: a tiny university as triples</h2>
+    <p class="beats"><b>This is what we start with:</b> 17 stored triples, 14 facts and 3 ontology statements, drawn as a graph. Classes sit at the top, people on the left, courses in the middle, and note the bottom row: teaches and enrolledIn are nodes too, because predicates are URIs and the ontology talks about them. <b>This is what we do:</b> run inference. Two rules, subclass and subproperty, derive 7 triples nobody wrote, shown dashed green: the 3 courses become Courses, and 4 affiliatedWith edges appear. The store goes from 17 triples to a closure of 24, then a second round adds nothing and chaining stops.</p>
+    <div class="row">
+      <button id="inferBtn">Run inference</button>
+      <span class="num" id="countLabel">17 stored triples</span>
+    </div>
+    <svg class="plot" id="graph" viewBox="0 0 840 480" role="img" aria-label="University triple graph"></svg>
+    <p class="legend">Solid edges are asserted facts. Blue dashed edges are the ontology. Green dashed edges are derived by inference and appear when you run it.</p>
+    <div class="status" id="graphStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 1: Keyword search cannot tell what a page is about</h2>
+    <p class="beats"><b>This is what we start with:</b> the paper's Ms. Cook example. Three documents mention "Cook": a cooking guide, the Cook Islands, and Dr. Elena Cook. Keyword search compares letter strings, so all three match and the machine cannot tell which is the person. <b>This is what we do:</b> state what each document is about as a triple whose object is a URI, so the three senses become three different names, then query for the one sense we mean. The price, worth naming: somebody had to write those about-triples.</p>
+    <div class="row">
+      <button class="chipbtn searchbtn" data-mode="keyword">Keyword search: "cook"</button>
+      <button class="chipbtn searchbtn" data-mode="semantic">Semantic query: (?doc, ex:about, ex:ElenaCook)</button>
+    </div>
+    <ul class="doclist" id="docList"></ul>
+    <div class="status" id="searchStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 2: Query the store, with and without inference</h2>
+    <p class="beats"><b>This is what we start with:</b> four questions as triple patterns. Q1 and Q2 answer from asserted triples alone; Q2 joins enrollment to teaching on the shared ?course variable and returns exactly one row, Carol takes IS 809 from Alice, while her IS 698 enrollment drops out because nobody is asserted to teach it. That silence is the <b>open world assumption</b>: absence of a statement is not a statement of absence. Q3 and Q4 are the showcase: empty on asserted triples, full after inference. <b>This is what we do:</b> pick a query, flip inference, and watch the bindings.</p>
+    <div class="row">
+      <button class="chipbtn qbtn" data-q="teaches">Q1 teaches</button>
+      <button class="chipbtn qbtn" data-q="join">Q2 join</button>
+      <button class="chipbtn qbtn on" data-q="course">Q3 type Course</button>
+      <button class="chipbtn qbtn" data-q="affiliated">Q4 affiliatedWith</button>
+      <button class="chipbtn" id="inferToggle">Inference: off</button>
+    </div>
+    <p class="mono" id="patternText"></p>
+    <div id="queryResults"></div>
+    <div class="status" id="queryStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 3: The stack the scenario needs</h2>
+    <p class="beats"><b>This is what we have:</b> the paper's layered architecture. The bottom half is what this lab built: names, statements, ontology, inference. The top half is what turns that into Lucy and Pete's agents. In 2001, XML and RDF were in place; ontologies were emerging; logic, proof, and trust were future work. Pete asking his agent to explain how it found a provider not on the proper list is the proof layer. Lucy's agent automatically assisting Pete's agent is the trust layer.</p>
+    <div class="stack">
+      <div class="layer future" style="width:62%"><span class="tag">future in 2001</span><b>Trust</b>: digital signatures and source checking, so agents believe assertions only from sources they have reason to trust.</div>
+      <div class="layer future" style="width:70%"><span class="tag">future in 2001</span><b>Proof</b>: an agent shows its reasoning in a shared language; another agent verifies it.</div>
+      <div class="layer future" style="width:78%"><span class="tag">future in 2001</span><b>Logic</b>: rules for reasoning over the statements, expressive but not so powerful agents can be tricked by paradoxes.</div>
+      <div class="layer" style="width:86%"><span class="tag">emerging in 2001</span><b>Ontology</b>: vocabularies defining terms, taxonomy plus inference rules, equivalence between vocabularies.</div>
+      <div class="layer" style="width:92%"><span class="tag">in place in 2001</span><b>RDF + RDF Schema</b>: statements as triples; simple class and property hierarchies.</div>
+      <div class="layer" style="width:97%"><span class="tag">in place in 2001</span><b>XML, namespaces, XML Schema</b>: syntax and datatypes. Structure, but by itself no meaning.</div>
+      <div class="layer" style="width:100%"><span class="tag">foundation</span><b>Unicode + URI</b>: characters, and globally unique names for anything.</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>The paper's claims, and what actually happened</h2>
+    <p class="beats">Scenario details to have ready: specialist plus biweekly physical therapy, providers in-plan within a 20-mile radius, ratings of excellent or very good on trusted services, Pete's objection is rush-hour driving across town. Two technologies already in place in 2001: XML and RDF. Worked examples: Ms. Cook and the Cook Islands; the clown messenger confusing billing and street addresses; zip code versus postal code needing equivalence relations; a Cornell address in Ithaca deduced to be in New York State, then the U.S.; Hendler's own marked-up page answering where he got his Ph.D. Asked for the killer app, the authors answer that the Semantic Web is the killer app, as the Web was for the Internet. What got built afterward: RDFS, OWL (2004), SPARQL (2008), linked open data, DBpedia, Wikidata, schema.org markup (2011) where search engines rewarded it, Google's Knowledge Graph (2012), knowledge graphs inside search and commerce. What did not: the general agent web exchanging proofs under a trust layer. The multi-step tasks are arriving via APIs, retrieval, and language models with tools. Vision right about the destination, wrong about the road.</p>
+  </div>
+
+  <div class="card">
+    <h2>Limitations, and the critique to know cold</h2>
+    <p class="beats">First, authoring cost and incentives: markup is work, and the writer is often not the beneficiary. Schema.org succeeded where publishers were paid in rich search results; where no reward existed, pages stayed unmarked and the agent web never reached critical mass. In this lab we wrote the triples by hand, which is the whole problem at scale. Second, ontology alignment: zip code versus postal code needs equivalence relations that someone must author and maintain, and concepts rarely align exactly. Third, the open world assumption is right for the web and hard for applications that want definite answers, and richer ontology languages trade expressiveness against reasoning cost. Fourth, trust and proof were never built as general infrastructure; signatures exist, routine agent skepticism does not. The defensible modern position: explicit semantics matters where correctness, provenance, and joining across sources matter, knowledge graphs are the direct descendant inside organizations that control their data, and language models with retrieval are the rival route to the same destination.</p>
+  </div>
+
+  <p class="foot">Companion notebook: semantic-web.ipynb, same toys, same numbers, with checkpoint questions. Paper: Berners-Lee, Hendler and Lassila, "The Semantic Web," Scientific American, May 2001, paper 17 on the comps reading list.</p>
+</div>
+
+<script>
+// Semantic Web Lab core: Berners-Lee, Hendler and Lassila (2001), "The
+// Semantic Web," on the same toys and the same numbers as the companion
+// notebook (semantic-web.ipynb). Two miniatures: a keyword-search demo on
+// three documents that all mention "Cook," and a tiny university triple
+// store (14 fact triples plus 3 ontology triples) with a triple-pattern
+// query engine and forward-chaining inference over subclass and
+// subproperty rules. Plain JavaScript, no dependencies. Works in the
+// browser and in Node.
+
+// Names are URIs. The ex: prefix stands for http://example.org/uni#,
+// rdf: and rdfs: for the W3C vocabularies. The short prefixed forms are
+// what the notebook and lab print; expand() shows the full URI.
+const PREFIXES = {
+  ex: 'http://example.org/uni#',
+  rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
+  rdfs: 'http://www.w3.org/2000/01/rdf-schema#'
+};
+function expand(name) {
+  const i = name.indexOf(':');
+  const p = name.slice(0, i);
+  return PREFIXES[p] ? PREFIXES[p] + name.slice(i + 1) : name;
+}
+
+// Step 1 toy: three documents, one ambiguous keyword. The paper's own
+// example is finding Ms. Cook without the pages about cooks, cooking,
+// and the Cook Islands.
+const DOCS = [
+  { id: 'ex:doc1', title: 'How to cook rice: a beginner guide to cooking' },
+  { id: 'ex:doc2', title: 'Visit the Cook Islands: beaches, resorts, and lagoons' },
+  { id: 'ex:doc3', title: 'Dr. Elena Cook, professor of biology' }
+];
+// What each document is about, stated as triples with URIs, so the three
+// senses of "Cook" are three different names, not one ambiguous word.
+const ABOUT = [
+  ['ex:doc1', 'ex:about', 'ex:Cooking'],
+  ['ex:doc2', 'ex:about', 'ex:CookIslands'],
+  ['ex:doc3', 'ex:about', 'ex:ElenaCook']
+];
+function keywordSearch(word) {
+  const w = word.toLowerCase();
+  return DOCS.filter(d => d.title.toLowerCase().includes(w));
+}
+
+// Step 2 toy: a tiny university. 14 fact triples.
+const FACTS = [
+  ['ex:alice', 'rdf:type', 'ex:Person'],
+  ['ex:bob', 'rdf:type', 'ex:Person'],
+  ['ex:carol', 'rdf:type', 'ex:Person'],
+  ['ex:is809', 'rdf:type', 'ex:GraduateCourse'],
+  ['ex:is698', 'rdf:type', 'ex:GraduateCourse'],
+  ['ex:cmsc691', 'rdf:type', 'ex:GraduateCourse'],
+  ['ex:umbc', 'rdf:type', 'ex:University'],
+  ['ex:alice', 'ex:teaches', 'ex:is809'],
+  ['ex:bob', 'ex:teaches', 'ex:cmsc691'],
+  ['ex:carol', 'ex:enrolledIn', 'ex:is809'],
+  ['ex:carol', 'ex:enrolledIn', 'ex:is698'],
+  ['ex:is809', 'ex:offeredBy', 'ex:umbc'],
+  ['ex:is698', 'ex:offeredBy', 'ex:umbc'],
+  ['ex:cmsc691', 'ex:offeredBy', 'ex:umbc']
+];
+// The ontology is itself triples: a taxonomy (subClassOf) and property
+// hierarchy (subPropertyOf). 3 ontology triples, 17 stored in total.
+const ONTOLOGY = [
+  ['ex:GraduateCourse', 'rdfs:subClassOf', 'ex:Course'],
+  ['ex:teaches', 'rdfs:subPropertyOf', 'ex:affiliatedWith'],
+  ['ex:enrolledIn', 'rdfs:subPropertyOf', 'ex:affiliatedWith']
+];
+const STORE = FACTS.concat(ONTOLOGY);
+
+// Step 3: triple-pattern matching. A pattern is a triple where any slot
+// starting with '?' is a variable. query() joins several patterns on
+// shared variables, SPARQL-style (SPARQL itself was standardized in
+// 2008, after the paper; the pattern idea is the paper's).
+function isVar(x) { return typeof x === 'string' && x.startsWith('?'); }
+function matchPattern(pattern, triples) {
+  const out = [];
+  for (const t of triples) {
+    const binding = {};
+    let ok = true;
+    for (let i = 0; i < 3; i++) {
+      if (isVar(pattern[i])) {
+        if (binding[pattern[i]] !== undefined && binding[pattern[i]] !== t[i]) {
+          ok = false; break;
+        }
+        binding[pattern[i]] = t[i];
+      } else if (pattern[i] !== t[i]) { ok = false; break; }
+    }
+    if (ok) out.push({ binding, triple: t });
+  }
+  return out;
+}
+function query(patterns, triples) {
+  let rows = [{ binding: {}, matched: [] }];
+  for (const pattern of patterns) {
+    const next = [];
+    for (const row of rows) {
+      // Substitute variables already bound by earlier patterns.
+      const p = pattern.map(x =>
+        isVar(x) && row.binding[x] !== undefined ? row.binding[x] : x);
+      for (const m of matchPattern(p, triples)) {
+        next.push({
+          binding: Object.assign({}, row.binding, m.binding),
+          matched: row.matched.concat([m.triple])
+        });
+      }
+    }
+    rows = next;
+  }
+  return rows;
+}
+
+// Step 4: forward chaining. Two inference rules, stated once:
+//   subclass:    x type C, C subClassOf D  =>  x type D
+//   subproperty: x p y,    p subPropertyOf q  =>  x q y
+// Apply both to the whole store, add whatever is new, repeat until a
+// round adds nothing (the fixpoint). Returns the rounds and the closure.
+function infer(triples) {
+  const key = t => t.join(' ');
+  const known = new Set(triples.map(key));
+  const all = triples.slice();
+  const rounds = [];
+  for (;;) {
+    const fresh = [];
+    const add = t => {
+      if (!known.has(key(t))) { known.add(key(t)); fresh.push(t); }
+    };
+    for (const t of all) {
+      if (t[1] === 'rdf:type') {
+        for (const o of all) {
+          if (o[1] === 'rdfs:subClassOf' && o[0] === t[2]) {
+            add([t[0], 'rdf:type', o[2]]);
+          }
+        }
+      }
+      for (const o of all) {
+        if (o[1] === 'rdfs:subPropertyOf' && o[0] === t[1]) {
+          add([t[0], o[2], t[2]]);
+        }
+      }
+    }
+    rounds.push(fresh);
+    if (fresh.length === 0) break;
+    for (const t of fresh) all.push(t);
+  }
+  return { rounds, closure: all, inferred: all.slice(triples.length) };
+}
+
+// The four preset queries used in the notebook and the lab.
+const QUERIES = {
+  teaches: [['?who', 'ex:teaches', '?course']],
+  join: [['?student', 'ex:enrolledIn', '?course'],
+         ['?prof', 'ex:teaches', '?course']],
+  course: [['?x', 'rdf:type', 'ex:Course']],
+  affiliated: [['?who', 'ex:affiliatedWith', '?what']]
+};
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { PREFIXES, expand, DOCS, ABOUT, keywordSearch,
+    FACTS, ONTOLOGY, STORE, isVar, matchPattern, query, infer, QUERIES };
+}
+</script>
+<script>
+(function () {
+  var css = getComputedStyle(document.documentElement);
+  function color(name) { return css.getPropertyValue(name).trim(); }
+  function short(name) { return name.replace(/^ex:/, ''); }
+
+  var inference = infer(STORE);
+  var inferred = inference.inferred;
+
+  // ---- Graph ----
+  var POS = {
+    'ex:Person': [110, 36], 'ex:GraduateCourse': [420, 36],
+    'ex:Course': [620, 36], 'ex:University': [745, 120],
+    'ex:alice': [110, 130], 'ex:bob': [110, 245], 'ex:carol': [110, 360],
+    'ex:is809': [420, 130], 'ex:is698': [420, 245], 'ex:cmsc691': [420, 360],
+    'ex:umbc': [745, 245],
+    'ex:teaches': [235, 445], 'ex:enrolledIn': [435, 445],
+    'ex:affiliatedWith': [640, 445]
+  };
+  function nodeW(label) { return Math.max(64, label.length * 8.2 + 20); }
+  function drawGraph(showInferred) {
+    var out = '<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5"' +
+      ' markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
+      '<path d="M0,0 L10,5 L0,10 z" fill="' + color('--muted') + '"></path></marker>' +
+      '<marker id="arrG" viewBox="0 0 10 10" refX="9" refY="5"' +
+      ' markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
+      '<path d="M0,0 L10,5 L0,10 z" fill="' + color('--accent2') + '"></path></marker></defs>';
+    function edge(t, stroke, dash, marker, width) {
+      var a = POS[t[0]], b = POS[t[2]];
+      if (!a || !b) return '';
+      var mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      return '<line x1="' + a[0] + '" y1="' + a[1] + '" x2="' + b[0] +
+        '" y2="' + b[1] + '" stroke="' + stroke + '" stroke-width="' + width +
+        '"' + (dash ? ' stroke-dasharray="6 4"' : '') +
+        ' marker-end="url(#' + marker + ')"></line>' +
+        '<text x="' + mx + '" y="' + (my - 4) + '" text-anchor="middle"' +
+        ' font-size="12.5" fill="' + color('--muted') + '">' +
+        short(t[1].replace('rdf:', '').replace('rdfs:', '')) + '</text>';
+    }
+    FACTS.forEach(function (t) {
+      out += edge(t, color('--border'), false, 'arr', 1.6);
+    });
+    ONTOLOGY.forEach(function (t) {
+      out += edge(t, color('--accent'), true, 'arr', 1.8);
+    });
+    if (showInferred) {
+      inferred.forEach(function (t) {
+        out += edge(t, color('--accent2'), true, 'arrG', 2);
+      });
+    }
+    Object.keys(POS).forEach(function (name) {
+      var p = POS[name], label = short(name), w = nodeW(label);
+      var isClass = ['ex:Person', 'ex:GraduateCourse', 'ex:Course',
+        'ex:University'].indexOf(name) >= 0;
+      out += '<rect x="' + (p[0] - w / 2) + '" y="' + (p[1] - 16) +
+        '" width="' + w + '" height="32" rx="9" fill="' +
+        color(isClass ? '--surface2' : '--surface') + '" stroke="' +
+        color('--border') + '"></rect>' +
+        '<text x="' + p[0] + '" y="' + (p[1] + 5) + '" text-anchor="middle"' +
+        ' font-size="14.5" fill="' + color('--text') + '">' + label + '</text>';
+    });
+    document.getElementById('graph').innerHTML = out;
+  }
+  var graphInferred = false;
+  drawGraph(false);
+  document.getElementById('inferBtn').addEventListener('click', function () {
+    graphInferred = !graphInferred;
+    drawGraph(graphInferred);
+    this.textContent = graphInferred ? 'Hide inferred triples' : 'Run inference';
+    document.getElementById('countLabel').textContent = graphInferred
+      ? '17 stored + 7 derived = 24 in the closure'
+      : '17 stored triples';
+    document.getElementById('graphStatus').innerHTML = graphInferred
+      ? 'Round 1 derived <span class="big">7 triples</span>: 3 courses typed as Course, 4 affiliatedWith edges. Round 2 derived 0, so forward chaining stops at the fixpoint. Nobody wrote the green edges; the ontology implied them.'
+      : '';
+  });
+
+  // ---- Step 1: keyword vs semantic ----
+  function renderDocs(hits) {
+    document.getElementById('docList').innerHTML = DOCS.map(function (d) {
+      var hit = hits.indexOf(d.id) >= 0;
+      return '<li' + (hit ? ' class="hit"' : '') + '>' + d.title +
+        ' <span class="did">' + d.id + '</span></li>';
+    }).join('');
+  }
+  renderDocs([]);
+  document.querySelectorAll('.searchbtn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('.searchbtn').forEach(function (b) {
+        b.classList.toggle('on', b === btn);
+      });
+      if (btn.dataset.mode === 'keyword') {
+        var hits = keywordSearch('cook').map(function (d) { return d.id; });
+        renderDocs(hits);
+        document.getElementById('searchStatus').innerHTML =
+          '<span class="big">3 hits.</span> The letters match in all three titles, and the machine cannot tell which one is the person.';
+      } else {
+        var rows = query([['?doc', 'ex:about', 'ex:ElenaCook']], ABOUT);
+        renderDocs(rows.map(function (r) { return r.binding['?doc']; }));
+        document.getElementById('searchStatus').innerHTML =
+          '<span class="big">1 hit,</span> exactly Dr. Elena Cook. The about-triples name three different concepts, so the query picks one sense. Somebody had to write those triples; that is the bet.';
+      }
+    });
+  });
+
+  // ---- Step 2: queries ----
+  var PATTERN_TEXT = {
+    teaches: 'Q1: (?who, ex:teaches, ?course)',
+    join: 'Q2: (?student, ex:enrolledIn, ?course) AND (?prof, ex:teaches, ?course)',
+    course: 'Q3: (?x, rdf:type, ex:Course)',
+    affiliated: 'Q4: (?who, ex:affiliatedWith, ?what)'
+  };
+  var currentQ = 'course', queryInferred = false;
+  function renderQuery() {
+    var triples = queryInferred ? inference.closure : STORE;
+    var rows = query(QUERIES[currentQ], triples);
+    document.getElementById('patternText').textContent = PATTERN_TEXT[currentQ];
+    var html;
+    if (rows.length === 0) {
+      html = '<p class="beats">No bindings. Nothing asserted matches this pattern.</p>';
+    } else {
+      var vars = Object.keys(rows[0].binding);
+      html = '<table><tr>' + vars.map(function (v) {
+        return '<th>' + v + '</th>';
+      }).join('') + '<th>matched triples</th></tr>';
+      rows.forEach(function (r) {
+        html += '<tr>' + vars.map(function (v) {
+          return '<td class="mono">' + r.binding[v] + '</td>';
+        }).join('') + '<td class="mono">' + r.matched.map(function (t) {
+          return '(' + t.join(', ') + ')';
+        }).join(' ') + '</td></tr>';
+      });
+      html += '</table>';
+    }
+    document.getElementById('queryResults').innerHTML = html;
+    var msg = '<span class="big">' + rows.length + ' answer' +
+      (rows.length === 1 ? '' : 's') + '</span> with inference ' +
+      (queryInferred ? 'on (24 triples)' : 'off (17 triples)') + '.';
+    if (!queryInferred && (currentQ === 'course' || currentQ === 'affiliated')) {
+      msg += ' The answer is implied by the ontology but never written down. Flip inference on.';
+    }
+    if (currentQ === 'join') {
+      msg += ' Carol\'s IS 698 enrollment drops out: no teaches triple mentions it. Silence is not negation; that is the open world assumption.';
+    }
+    document.getElementById('queryStatus').innerHTML = msg;
+  }
+  document.querySelectorAll('.qbtn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      currentQ = btn.dataset.q;
+      document.querySelectorAll('.qbtn').forEach(function (b) {
+        b.classList.toggle('on', b === btn);
+      });
+      renderQuery();
+    });
+  });
+  document.getElementById('inferToggle').addEventListener('click', function () {
+    queryInferred = !queryInferred;
+    this.textContent = 'Inference: ' + (queryInferred ? 'on' : 'off');
+    this.classList.toggle('on', queryInferred);
+    renderQuery();
+  });
+  renderQuery();
+})();
+</script>
+</body>
+</html>
