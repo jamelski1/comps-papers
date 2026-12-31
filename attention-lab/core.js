@@ -125,6 +125,37 @@ function attentionParamsPerLayer() {
 }
 function ffnParamsPerLayer() { return 2 * BASE.dModel * BASE.dFF; }
 
+// What lives in memory: parameters are permanent and learned;
+// activations are temporary values computed for one sentence.
+// These counts keep the real base model and the deep-walkthrough
+// toy side by side. The toy feed-forward width applies the paper's
+// same fourfold widening (d_ff = 4 x d_model) at toy scale.
+const TOY = { words: 2, dModel: 4, heads: 2, dK: 2, dFF: 16 };
+function memoryCounts() {
+  function counts(cfg) {
+    const headSliceParams = cfg.dModel * cfg.dK;
+    const projectionParams = cfg.heads * headSliceParams;
+    const ffnMatrixParams = cfg.dModel * cfg.dFF;
+    return {
+      dModel: cfg.dModel,
+      heads: cfg.heads,
+      dK: cfg.dK,
+      dFF: cfg.dFF,
+      headSliceParams: headSliceParams,
+      projectionParams: projectionParams,
+      attentionBlockParams: 4 * projectionParams,
+      ffnMatrixParams: ffnMatrixParams,
+      ffnParams: 2 * ffnMatrixParams,
+      layerNormParams: 2 * cfg.dModel
+    };
+  }
+  const real = counts(BASE);
+  real.encoderLayers = BASE.layers;
+  real.decoderLayers = BASE.layers;
+  const toy = counts(TOY);
+  toy.words = TOY.words;
+  return { real: real, toy: toy };
+}
 
 // Deep walkthrough: the paper's real setup shrunk to a toy you can
 // see whole. Real: d_model = 512, h = 8 heads, d_k = d_v = 64.
@@ -195,6 +226,7 @@ if (typeof module !== 'undefined' && module.exports) {
     transpose, queries, keys, values, scores, softmaxRow, weights,
     outputs, permutedOutputs, positionalEncoding, BASE, headParams,
     allHeadsParams, attentionParamsPerLayer, ffnParamsPerLayer,
+    TOY, memoryCounts,
     DEEP_TOKENS, DEEP_X, DEEP_W1Q, DEEP_W1K, DEEP_W1V, DEEP_W2Q,
     DEEP_W2K, DEEP_W2V, DEEP_WO, deepHead, deepWalkthrough };
 }

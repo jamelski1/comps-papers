@@ -251,6 +251,37 @@ function attentionParamsPerLayer() {
 }
 function ffnParamsPerLayer() { return 2 * BASE.dModel * BASE.dFF; }
 
+// What lives in memory: parameters are permanent and learned;
+// activations are temporary values computed for one sentence.
+// These counts keep the real base model and the deep-walkthrough
+// toy side by side. The toy feed-forward width applies the paper's
+// same fourfold widening (d_ff = 4 x d_model) at toy scale.
+const TOY = { words: 2, dModel: 4, heads: 2, dK: 2, dFF: 16 };
+function memoryCounts() {
+  function counts(cfg) {
+    const headSliceParams = cfg.dModel * cfg.dK;
+    const projectionParams = cfg.heads * headSliceParams;
+    const ffnMatrixParams = cfg.dModel * cfg.dFF;
+    return {
+      dModel: cfg.dModel,
+      heads: cfg.heads,
+      dK: cfg.dK,
+      dFF: cfg.dFF,
+      headSliceParams: headSliceParams,
+      projectionParams: projectionParams,
+      attentionBlockParams: 4 * projectionParams,
+      ffnMatrixParams: ffnMatrixParams,
+      ffnParams: 2 * ffnMatrixParams,
+      layerNormParams: 2 * cfg.dModel
+    };
+  }
+  const real = counts(BASE);
+  real.encoderLayers = BASE.layers;
+  real.decoderLayers = BASE.layers;
+  const toy = counts(TOY);
+  toy.words = TOY.words;
+  return { real: real, toy: toy };
+}
 
 // Deep walkthrough: the paper's real setup shrunk to a toy you can
 // see whole. Real: d_model = 512, h = 8 heads, d_k = d_v = 64.
@@ -321,6 +352,7 @@ if (typeof module !== 'undefined' && module.exports) {
     transpose, queries, keys, values, scores, softmaxRow, weights,
     outputs, permutedOutputs, positionalEncoding, BASE, headParams,
     allHeadsParams, attentionParamsPerLayer, ffnParamsPerLayer,
+    TOY, memoryCounts,
     DEEP_TOKENS, DEEP_X, DEEP_W1Q, DEEP_W1K, DEEP_W1V, DEEP_W2Q,
     DEEP_W2K, DEEP_W2V, DEEP_WO, deepHead, deepWalkthrough };
 }
@@ -551,6 +583,39 @@ function deepSteps() {
     body:
       '<p class="beats">Nothing about the equations changes at full size. X is n x 512 instead of 2 x 4. Eight heads each project 512 down to 64 instead of two heads projecting 4 down to 2. Scores, scaling by sqrt(64) = 8 instead of sqrt(2), softmax, weighted sum, concatenate eight 64-wide outputs back to 512, mix with a 512 x 512 W^O. Parameter counts: one head\'s W^Q is 512 x 64 = ' + headParams().toLocaleString('en-US') + '; all eight heads together are ' + allHeadsParams().toLocaleString('en-US') + ', exactly one 512 x 512 matrix, so multi-head costs no more parameters than one big head. W^Q, W^K, W^V, W^O together are ' + attentionParamsPerLayer().toLocaleString('en-US') + ' per layer.</p>' +
       '<p class="beats"><b>Say it in the oral:</b> "Each head projects the 512-dimensional embeddings down to 64-dimensional queries, keys, and values with learned matrices, computes scaled dot-product attention, and the eight head outputs are concatenated back to 512 and mixed by an output projection, so the layer preserves shape and stacks. The heads are not slices of the embedding; they are separate learned views of it, which is why they can track different relationships at the same parameter cost as one large head."</p>'
+  });
+
+  const mem = memoryCounts();
+  const R = mem.real, T = mem.toy;
+  function nfmt(v) { return v.toLocaleString('en-US'); }
+  steps.push({
+    title: 'What lives in memory: parameters versus activations',
+    body:
+      '<p class="beats">Two kinds of numbers have been on the page, and keeping them apart clears up most of the confusion. <b>Parameters</b> are permanent: they are learned during training and saved with the model. <b>Activations</b> are temporary: they are computed fresh for the current sentence and thrown away when the next sentence arrives. The parameters are the recipe, fixed once training writes it. The activations are tonight\'s ingredients, measured out from whatever sentence is in front of the model.</p>' +
+      '<p class="beats"><b>Permanent and learned.</b> The embedding table is one shared copy: one row per vocabulary word in the real model. In the toy, pretend cat ' + dvec(DEEP_X[0]) + ' and sat ' + dvec(DEEP_X[1]) + ' are two rows pulled from that table. Each attention block then has four learned matrices, W^Q, W^K, W^V, and W^O. For W^Q, W^K, and W^V, the table below gives the whole matrix across all heads and the slice belonging to one head.</p>' +
+      '<table><tr><th>Parameter</th><th>Real base model</th><th>Toy</th></tr>' +
+      '<tr><td>Embedding table</td><td>vocabulary x ' + R.dModel + ', shared</td><td>' + T.words + ' shown rows x ' + T.dModel + '</td></tr>' +
+      '<tr><td>W^Q</td><td>' + R.dModel + ' x ' + R.dModel + ' = ' + nfmt(R.projectionParams) + '; per head ' + R.dModel + ' x ' + R.dK + ' = ' + nfmt(R.headSliceParams) + '</td><td>' + T.dModel + ' x ' + T.dModel + ' = ' + T.projectionParams + '; per head ' + T.dModel + ' x ' + T.dK + ' = ' + T.headSliceParams + '</td></tr>' +
+      '<tr><td>W^K</td><td>' + R.dModel + ' x ' + R.dModel + ' = ' + nfmt(R.projectionParams) + '; per head ' + R.dModel + ' x ' + R.dK + ' = ' + nfmt(R.headSliceParams) + '</td><td>' + T.dModel + ' x ' + T.dModel + ' = ' + T.projectionParams + '; per head ' + T.dModel + ' x ' + T.dK + ' = ' + T.headSliceParams + '</td></tr>' +
+      '<tr><td>W^V</td><td>' + R.dModel + ' x ' + R.dModel + ' = ' + nfmt(R.projectionParams) + '; per head ' + R.dModel + ' x ' + R.dK + ' = ' + nfmt(R.headSliceParams) + '</td><td>' + T.dModel + ' x ' + T.dModel + ' = ' + T.projectionParams + '; per head ' + T.dModel + ' x ' + T.dK + ' = ' + T.headSliceParams + '</td></tr>' +
+      '<tr><td>W^O</td><td>' + R.dModel + ' x ' + R.dModel + ' = ' + nfmt(R.projectionParams) + '</td><td>' + T.dModel + ' x ' + T.dModel + ' = ' + T.projectionParams + '</td></tr>' +
+      '<tr><td>Feed-forward pair, per layer</td><td>' + R.dModel + ' x ' + nfmt(R.dFF) + ' and ' + nfmt(R.dFF) + ' x ' + R.dModel + ', each ' + nfmt(R.ffnMatrixParams) + '</td><td>same fourfold widening would be ' + T.dModel + ' x ' + T.dFF + ' and ' + T.dFF + ' x ' + T.dModel + ', each ' + T.ffnMatrixParams + ' (not run in this walkthrough)</td></tr>' +
+      '<tr><td>Layer norm scale and shift, per norm</td><td>2 x ' + R.dModel + ' = ' + nfmt(R.layerNormParams) + '</td><td>2 x ' + T.dModel + ' = ' + T.layerNormParams + '</td></tr></table>' +
+      '<p class="beats">The base model has ' + R.encoderLayers + ' encoder layers and ' + R.decoderLayers + ' decoder layers, and each layer has its own matrices. An encoder layer has one attention block; a decoder layer has two, masked self-attention and encoder-decoder attention, each with its own four matrices. The embedding table is the shared exception, one copy rather than one per layer. Positional encodings in the paper are fixed sinusoids, computed from position by formula. They are not learned and they are not parameters.</p>' +
+      '<p class="beats"><b>Temporary per sentence.</b> Everything below is an activation. The input X is built by looking up the sentence words in the embedding table and stacking those rows. A new sentence builds a new X, then new queries, keys, values, scores, weights, and outputs. None of those values is saved as part of the model.</p>' +
+      '<table><tr><th>Activation</th><th>Real shape</th><th>Toy shape</th></tr>' +
+      '<tr><td>Input X</td><td>n x ' + R.dModel + '</td><td>' + T.words + ' x ' + T.dModel + '</td></tr>' +
+      '<tr><td>Q, K, and V, per head</td><td>n x ' + R.dK + ' each</td><td>' + T.words + ' x ' + T.dK + ' each</td></tr>' +
+      '<tr><td>Scores and softmax weights, per head</td><td>n x n</td><td>' + T.words + ' x ' + T.words + '</td></tr>' +
+      '<tr><td>Head output</td><td>n x ' + R.dK + '</td><td>' + T.words + ' x ' + T.dK + '</td></tr>' +
+      '<tr><td>Concatenated head outputs</td><td>n x ' + R.dModel + '</td><td>' + T.words + ' x ' + T.dModel + '</td></tr>' +
+      '<tr><td>Layer output</td><td>n x ' + R.dModel + '</td><td>' + T.words + ' x ' + T.dModel + '</td></tr></table>' +
+      '<p class="beats"><b>Where random initialization lives.</b> It lives in the matrices, not in Q, K, and V. Before training, W^Q, W^K, W^V, W^O, the embedding table, and the other parameters hold small random numbers, so the first Q, K, and V are effectively random projections of the words. Backpropagation, the backward pass that assigns blame for the training error, adjusts the parameters until those projections become useful. Q, K, and V are never trained directly; they are recomputed from the current matrices on every pass. The clean toy matrices are hand-chosen numbers standing in for a finished training run.</p>' +
+      '<p class="beats"><b>The dot product updates nothing.</b> Q K^T only computes match scores for the current sentence. It does not change W^Q, W^K, W^V, or any other parameter. Matrices change only during training, through backpropagation and the optimizer step that follows it. At test time, when the trained model is simply being used, the parameters never change.</p>' +
+      '<p class="beats"><b>Projections, not slices of the embedding.</b> Every head sees the whole embedding, all ' + R.dModel + ' numbers in the real model and all ' + T.dModel + ' in the toy, then compresses it to ' + R.dK + ' numbers, or ' + T.dK + ' in the toy. The slicing picture applies to the weight matrix: one ' + R.dModel + ' x ' + R.dModel + ' W^Q can be viewed as ' + R.heads + ' blocks of ' + R.dModel + ' x ' + R.dK + ', one block per head. It does not apply to the word vector. If heads received slices of the embedding, no head could combine information from both ends of that vector.</p>' +
+      '<p class="beats"><b>What gets concatenated.</b> The head outputs get concatenated: ' + R.heads + ' outputs of ' + R.dK + ' numbers each become ' + R.dModel + ' numbers per word, or ' + T.heads + ' outputs of ' + T.dK + ' numbers each become ' + T.dModel + ' in the toy. Then W^O mixes that concatenated activation. The weight matrices themselves are never concatenated.</p>' +
+      '<p class="beats"><b>Count it.</b> One real attention block has 4 x ' + R.dModel + ' x ' + R.dModel + ' = ' + nfmt(R.attentionBlockParams) + ' parameters. The toy equivalent is 4 x ' + T.dModel + ' x ' + T.dModel + ' = ' + T.attentionBlockParams + '. Heads divide capacity into views; they do not add it: ' + R.heads + ' blocks of ' + R.dModel + ' x ' + R.dK + ' contain ' + R.heads + ' x ' + nfmt(R.headSliceParams) + ' = ' + nfmt(R.projectionParams) + ' numbers, exactly one ' + R.dModel + ' x ' + R.dModel + ' projection. In the toy, ' + T.heads + ' x ' + T.headSliceParams + ' = ' + T.projectionParams + ', exactly one ' + T.dModel + ' x ' + T.dModel + ' projection.</p>' +
+      '<p class="beats"><b>Say it in the oral:</b> "Parameters such as the embedding table and W^Q, W^K, W^V, and W^O are permanent learned numbers saved with the model, while X, Q, K, V, scores, weights, and head outputs are temporary activations recomputed for each sentence."</p>'
   });
 
   return steps;
