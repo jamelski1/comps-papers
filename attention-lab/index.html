@@ -305,8 +305,15 @@ function deepWalkthrough() {
     return row.concat(head2.out[i]);
   });
   const finalOut = matmul(concat, DEEP_WO);
+  // Head 2's 50/50 chain, cat's row: both scaled scores are the
+  // same number, so both exponentials are the same number, and
+  // each weight is that number over twice itself, exactly 0.5.
+  const head2Scaled = head2.scaledScores[0][0];
+  const head2Exp = Math.exp(head2Scaled);
+  const head2Chain = { scaledScore: head2Scaled, expScaled: head2Exp,
+    expTotal: head2Exp + Math.exp(head2.scaledScores[0][1]) };
   return { head1: head1, head2: head2, head1Masked: head1Masked,
-           concat: concat, finalOut: finalOut };
+           concat: concat, finalOut: finalOut, head2Chain: head2Chain };
 }
 
 if (typeof module !== 'undefined' && module.exports) {
@@ -470,19 +477,46 @@ function deepSteps() {
       matTable(h1.out, DEEP_TOKENS, 'head_1 output')
   });
 
+  const chain = deep.head2Chain;
+  function dotTerms(a, b) {
+    return a.map(function (v, k) { return dfmt(v) + ' x ' + dfmt(b[k]); }).join(' + ');
+  }
   steps.push({
     title: 'Head 2 runs in parallel, same steps, different matrices',
     body:
-      '<p class="beats">At the exact same time, head 2 runs the identical steps with its own learned matrices. These are chosen so head 2 blends both words equally, a different relationship from head 1\'s mostly-self pattern. Its queries come out identical for both words and its keys identical too, so every score is ' + dfmt(h2.rawScores[0][0]) + ', scaled scores are all equal, and softmax gives exactly 50/50.</p>' +
-      matTable(DEEP_W2Q, null, 'W2^Q') + matTable(DEEP_W2K, null, 'W2^K') +
+      '<p class="beats">At the exact same time, head 2 runs the identical steps with its own matrices. One honesty note first: these toy matrices were hand-chosen so the numbers come out clean. In a trained model nobody picks them; they are learned, full of values like 0.037 and -0.112. The equations are the paper\'s; the specific numbers are ours. Head 2 is designed to blend both words equally, and below is exactly where that 50/50 split comes from, cat\'s row, nothing skipped.</p>' +
+      matTable(DEEP_W2Q, null, 'W2^Q, all 0.5s') + matTable(DEEP_W2K, null, 'W2^K') +
       matTable(DEEP_W2V, null, 'W2^V') +
+      '<p class="beats"><b>Queries.</b> W2^Q is all 0.5s. Cat\'s row of X is ' + dvec(DEEP_X[0]) + ', sat\'s is ' + dvec(DEEP_X[1]) + '. Multiply, then add, slot by slot:</p>' +
+      '<div class="arith">cat query slot 1: ' + slotTerms(DEEP_X[0], DEEP_W2Q, 0) + ' = ' + dfmt(h2.Q[0][0]) + '<br>' +
+      'cat query slot 2: ' + slotTerms(DEEP_X[0], DEEP_W2Q, 1) + ' = ' + dfmt(h2.Q[0][1]) + ' (identical column, identical arithmetic)<br>' +
+      'sat query slot 1: ' + slotTerms(DEEP_X[1], DEEP_W2Q, 0) + ' = ' + dfmt(h2.Q[1][0]) + '<br>' +
+      'sat query slot 2: ' + slotTerms(DEEP_X[1], DEEP_W2Q, 1) + ' = ' + dfmt(h2.Q[1][1]) + '</div>' +
+      '<p class="beats">Both queries come out ' + dvec(h2.Q[0]) + '. This matrix only counts how many ones each word has, and both words have two, so the queries tie. It cannot tell cat from sat at all.</p>' +
       matTable(h2.Q, DEEP_TOKENS, 'Q2 = X W2^Q') +
+      '<p class="beats"><b>Keys.</b> Same rhythm with W2^K:</p>' +
+      '<div class="arith">cat key slot 1: ' + slotTerms(DEEP_X[0], DEEP_W2K, 0) + ' = ' + dfmt(h2.K[0][0]) + '<br>' +
+      'cat key slot 2: ' + slotTerms(DEEP_X[0], DEEP_W2K, 1) + ' = ' + dfmt(h2.K[0][1]) + ' (the column is all zeros)<br>' +
+      'sat key slot 1: ' + slotTerms(DEEP_X[1], DEEP_W2K, 0) + ' = ' + dfmt(h2.K[1][0]) + '<br>' +
+      'sat key slot 2: ' + slotTerms(DEEP_X[1], DEEP_W2K, 1) + ' = ' + dfmt(h2.K[1][1]) + '</div>' +
+      '<p class="beats">Both keys come out ' + dvec(h2.K[0]) + '. The keys tie too. The values, for the blend at the end, are cat ' + dvec(h2.V[0]) + ' and sat ' + dvec(h2.V[1]) + ':</p>' +
       matTable(h2.K, DEEP_TOKENS, 'K2 = X W2^K') +
       matTable(h2.V, DEEP_TOKENS, 'V2 = X W2^V') +
+      '<p class="beats"><b>Scores.</b> Cat\'s query against each key, dot product, multiply slot by slot and add:</p>' +
+      '<div class="arith">cat query ' + dvec(h2.Q[0]) + ' dot cat key ' + dvec(h2.K[0]) + ': ' + dotTerms(h2.Q[0], h2.K[0]) + ' = ' + dfmt(h2.rawScores[0][0]) + '<br>' +
+      'cat query ' + dvec(h2.Q[0]) + ' dot sat key ' + dvec(h2.K[1]) + ': ' + dotTerms(h2.Q[0], h2.K[1]) + ' = ' + dfmt(h2.rawScores[0][1]) + ' (the same numbers, so the same answer)</div>' +
+      '<p class="beats">Cat\'s score row is ' + dvec(h2.rawScores[0]) + '. A tie. Sat\'s row ties the same way.</p>' +
       matTable(h2.rawScores, DEEP_TOKENS, 'scores Q2 K2^T') +
+      '<p class="beats"><b>Scaling and softmax.</b> Divide both scores by sqrt(2) = ' + dfmt(Math.SQRT2) + ': both become ' + dfmt(chain.scaledScore) + '. Still tied. Softmax exponentiates: e^' + dfmt(chain.scaledScore) + ' = ' + dfmt(chain.expScaled) + ' for the first score, and the identical ' + dfmt(chain.expScaled) + ' for the second. Total ' + dfmt(chain.expScaled) + ' + ' + dfmt(chain.expScaled) + ' = ' + dfmt(chain.expTotal) + '. Each weight is ' + dfmt(chain.expScaled) + ' / ' + dfmt(chain.expTotal) + ' = ' + dfmt(h2.weights[0][0]) + ' exactly. There is the 50/50. Softmax cannot prefer one word over the other because the scores going in are identical. The split is born up at the projections, where the matrices made the two words indistinguishable, and every step after that just preserves the tie.</p>' +
+      matTable(h2.scaledScores, DEEP_TOKENS, 'scaled scores, head 2') +
       matTable(h2.weights, DEEP_TOKENS, 'attention weights, head 2') +
-      '<p class="beats">Weighted sum, same rhythm: ' + dfmt(h2.weights[0][0]) + ' x ' + dvec(h2.V[0]) + ' + ' + dfmt(h2.weights[0][1]) + ' x ' + dvec(h2.V[1]) + ' = ' + dvec(h2.out[0]) + ' for both rows.</p>' +
-      matTable(h2.out, DEEP_TOKENS, 'head_2 output')
+      '<p class="beats"><b>The blend.</b> Multiply first, then add slot by slot:</p>' +
+      '<div class="arith">multiply: ' + dfmt(h2.weights[0][0]) + ' x ' + dvec(h2.V[0]) + ' = ' + dvec(h2.V[0].map(function (v) { return h2.weights[0][0] * v; })) + '<br>' +
+      'multiply: ' + dfmt(h2.weights[0][1]) + ' x ' + dvec(h2.V[1]) + ' = ' + dvec(h2.V[1].map(function (v) { return h2.weights[0][1] * v; })) + '<br>' +
+      'add slot by slot: ' + dvec(h2.V[0].map(function (v) { return h2.weights[0][0] * v; })) + ' + ' + dvec(h2.V[1].map(function (v) { return h2.weights[0][1] * v; })) + ' = ' + dvec(h2.out[0]) + '</div>' +
+      '<p class="beats">Sat\'s row is the same arithmetic and lands on the same ' + dvec(h2.out[1]) + '.</p>' +
+      matTable(h2.out, DEEP_TOKENS, 'head_2 output') +
+      '<p class="beats"><b>Why head 1 differs.</b> Head 1\'s matrices notice <i>which positions</i> the ones are in: cat\'s ones sit in the odd positions, sat\'s in the even, so the words look different and the weights come out ' + dfmt(h1.weights[0][0]) + ' / ' + dfmt(h1.weights[0][1]) + '. Head 2\'s matrices only notice <i>how many</i> ones there are, so the words look the same. And sat\'s embedding ' + dvec(DEEP_X[1]) + ' alone does not cause 50/50: head 1 runs on the very same embeddings and gives sat\'s row ' + dvec(h1.weights[1]) + ', no tie anywhere. The embeddings are the raw material; the matrices decide what gets noticed.</p>'
   });
 
   steps.push({

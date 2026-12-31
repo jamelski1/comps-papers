@@ -179,8 +179,15 @@ function deepWalkthrough() {
     return row.concat(head2.out[i]);
   });
   const finalOut = matmul(concat, DEEP_WO);
+  // Head 2's 50/50 chain, cat's row: both scaled scores are the
+  // same number, so both exponentials are the same number, and
+  // each weight is that number over twice itself, exactly 0.5.
+  const head2Scaled = head2.scaledScores[0][0];
+  const head2Exp = Math.exp(head2Scaled);
+  const head2Chain = { scaledScore: head2Scaled, expScaled: head2Exp,
+    expTotal: head2Exp + Math.exp(head2.scaledScores[0][1]) };
   return { head1: head1, head2: head2, head1Masked: head1Masked,
-           concat: concat, finalOut: finalOut };
+           concat: concat, finalOut: finalOut, head2Chain: head2Chain };
 }
 
 if (typeof module !== 'undefined' && module.exports) {
