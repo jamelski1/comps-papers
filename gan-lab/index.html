@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GAN Lab: Goodfellow et al. 2014, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --warn: #b45309;
+    --g1: #2563eb; --g2: #d97706;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --warn: #fbbf24;
+      --g1: #6ea8fe; --g2: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.chipbtn { background: transparent; color: var(--text); border-color: var(--border); padding: 7px 13px; }
+  button.chipbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; line-height: 1.5; }
+  .status .big, .big { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; }
+  .bar { height: 14px; border-radius: 4px; min-width: 2px; }
+  .bar.data { background: var(--g1); }
+  .bar.gen { background: var(--g2); }
+  .legend { font-size: 13.5px; color: var(--muted); margin: 4px 0 0; }
+  .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: -1px; }
+  input[type="range"] { width: 260px; accent-color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>GAN Lab</h1>
+  <p class="sub">The Goodfellow et al. (2014) generative adversarial net, small enough to run in your browser. A generator forges samples, a discriminator tries to catch them, and the two train against each other in a minimax game. The toy and numbers are the same ones as the companion notebook (generative-adversarial-nets.ipynb): a world with four outcomes, A, B, C, D, data distribution [0.4, 0.3, 0.2, 0.1], and a headline generator that is its mirror image, [0.1, 0.2, 0.3, 0.4]. Because the world is discrete and tiny, the optimal discriminator, the value of the game, and the Jensen-Shannon divergence are all exact.</p>
+
+  <div class="card">
+    <h2>Words to nail down first</h2>
+    <p class="beats">A <b>generative model</b> learns a distribution over data so it can produce new samples that look like the training data. The <b>generator</b> G maps random noise z to a fake sample G(z); the distribution of its outputs is <b>p_g</b>, set against the real data distribution <b>p_data</b>. The <b>discriminator</b> D(x) outputs the probability that x is real rather than generated. Training is a <b>minimax game</b>: D maximizes the value function V(D, G), the average log score on real samples plus the average log score for rejecting fakes, while G minimizes the same V. The <b>optimal discriminator</b> D* is the best possible D against a fixed G. The <b>Jensen-Shannon divergence</b> (JSD) measures how far two distributions are apart: zero when they match, at most log 2 when they share no outcomes. <b>Mode collapse</b>, which the paper calls the Helvetica scenario, is G producing only a few kinds of sample, or one, instead of the full variety in the data.</p>
+  </div>
+
+  <div class="card">
+    <h2>The toy: four outcomes, one mirror-image forger</h2>
+    <p class="beats"><b>This is what we start with:</b> real data says A 40 percent of the time, then B, C, D at 30, 20, 10. The toy generator has the frequencies exactly backwards. <b>This is what we do:</b> pick a generator, or drag the slider to walk the toy generator toward the data distribution. The table recomputes the optimal discriminator D*(x) = p_data(x) / (p_data(x) + p_g(x)) for every outcome, plus the value of the game and the JSD. For the mirror toy, D* reads 0.8, 0.6, 0.4, 0.2: A is usually real, D is usually fake, and D* is exactly the posterior probability that the sample came from the data.</p>
+    <div class="row" id="presetBtns">
+      <button class="chipbtn presetbtn on" data-preset="toy">Toy generator (mirror)</button>
+      <button class="chipbtn presetbtn" data-preset="matched">Matched (equilibrium)</button>
+      <button class="chipbtn presetbtn" data-preset="collapsed">Collapsed (all A)</button>
+    </div>
+    <div class="row">
+      <label for="mixSlider">Walk toy toward matched: <span class="num" id="mixVal">0.00</span></label>
+      <input type="range" id="mixSlider" min="0" max="1" step="0.05" value="0">
+    </div>
+    <div id="distTable"></div>
+    <p class="legend"><span class="swatch" style="background:var(--g1)"></span>p_data<span class="swatch" style="background:var(--g2)"></span>p_g</p>
+    <div class="status" id="toyStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 1: The value of the game is a divergence in disguise</h2>
+    <p class="beats"><b>This is what we have:</b> plug the optimal discriminator back into V and the algebra collapses to an identity worth memorizing: V(D*, G) = -log 4 + 2 x JSD(p_data || p_g). So once D is optimal, G minimizing V is exactly G minimizing the Jensen-Shannon divergence between its distribution and the data. The floor is -log 4, about -1.3863, reached only when p_g = p_data, where D* = 1/2 on every outcome and the discriminator is reduced to guessing. For the mirror toy, V = -1.1734 and JSD = 0.1064; the gap above the floor, 0.2129, is exactly twice the JSD. Drag the slider above and watch V fall toward -1.3863 as the generator approaches the data.</p>
+    <div id="identityTable"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 2: Mode collapse, priced exactly</h2>
+    <p class="beats"><b>This is what we start with:</b> a generator that puts all its mass on A, the single most common outcome. Every fake is A. <b>This is what we have:</b> D*(A) = 0.4 / 1.4 = 2/7, about 0.286, because A now shows up far more often from the generator than from the data, and D* = 1 on B, C, D, outcomes the generator never produces, so any B, C, or D is certainly real. The price: JSD = 0.2744 and V = -0.8376, much worse than the mirror toy's -1.1734, even though every individual fake is a perfectly plausible outcome. That is the trap. Judged sample by sample the collapsed generator looks fine; judged as a distribution it has thrown away 60 percent of the data's variety. In the real training loop nothing forces G to spread out: if one output fools D, gradient descent happily sends more noise values to that same output, and D, which only ever scores one sample at a time, has no term that punishes missing variety directly.</p>
+  </div>
+
+  <div class="card">
+    <h2>Step 3: Training in practice, and the objective swap</h2>
+    <p class="beats"><b>This is what we do:</b> alternate. Take k gradient steps on D (the paper used k = 1), then one step on G, on minibatches of real samples and noise, keeping D near its optimum while G moves slowly. One change matters early: the original generator objective, minimize log(1 - D(G(z))), saturates when D confidently rejects the fakes. Differentiate with respect to D's logit and the gradient magnitude is D itself, so at D = 0.01 the signal is 0.01, nearly nothing, exactly when G is worst and needs the strongest signal. The paper's fix is to train G to maximize log D(G(z)) instead, whose gradient magnitude is 1 - D, about 0.99 in the same spot. Same fixed point, usable gradient. The table below is computed live from those two formulas.</p>
+    <div id="gradTable"></div>
+  </div>
+
+  <div class="card">
+    <h2>What the paper showed</h2>
+    <p class="beats">Multilayer perceptrons for both networks, trained with backpropagation and dropout, no Markov chains and no approximate inference anywhere, on MNIST, the Toronto Face Database, and CIFAR-10. Because the model defines no explicit density p_g(x), evaluation fit a Gaussian Parzen window to generated samples and reported test log-likelihood under it: 225 plus or minus 2 on MNIST, better than the DBN, stacked contractive autoencoder, and deep GSN numbers in their table, and 2057 plus or minus 26 on TFD, competitive but behind the stacked CAE's 2110. The sample grids are fair random draws, not cherry-picked, and unlike most generative model visualizations of the era they are actual samples, not conditional means, and uncorrelated because sampling is one forward pass. The theory is the headline: in the non-parametric limit the game has a unique global optimum at p_g = p_data with D = 1/2 everywhere, and the alternating algorithm optimizes the criterion whose optimum that is.</p>
+  </div>
+
+  <div class="card">
+    <h2>Limitations, and the critique to know cold</h2>
+    <p class="beats">There is no explicit representation of p_g(x), so likelihoods, and with them clean model comparison, are unavailable; the Parzen window estimate is a workaround with its own bandwidth sensitivity. D must stay synchronized with G: train G too much without updating D and it collapses onto few outputs, the Helvetica scenario. The convergence proof assumes D reaches its optimum at every step and G improves the exact criterion; with two finite networks trained by alternating gradient steps, none of that holds, and in practice training oscillates, diverges, or collapses. The JSD itself saturates: when the two distributions barely overlap, JSD sits near log 2 and its gradient carries almost no information about which way to move, the deep reason early GAN training gives weak signal. And evaluation stayed qualitative for years because there is no held-out likelihood to report. The forward line: against the VAE, a GAN trades an explicit approximate posterior and a likelihood bound for sharper samples and no inference network; against the diffusion model of paper 1 on this list, it trades a stable denoising regression objective for a single forward pass at sampling time, at the cost of the adversarial instability.</p>
+  </div>
+
+  <p class="foot">Companion notebook: generative-adversarial-nets.ipynb, same toy, same numbers, with checkpoint questions. Paper: Goodfellow, Pouget-Abadie, Mirza, Xu, Warde-Farley, Ozair, Courville and Bengio, "Generative Adversarial Nets," NeurIPS 2014, paper 19 on the comps reading list.</p>
+</div>
+
+<script>
+// GAN Lab core: Goodfellow et al. (2014), "Generative Adversarial
+// Nets," on the same toy and the same numbers as the companion
+// notebook (generative-adversarial-nets.ipynb). The toy world has four
+// discrete outcomes, A, B, C, D. The data distribution is
+// p_data = [0.4, 0.3, 0.2, 0.1]. The headline generator is its mirror
+// image, p_g = [0.1, 0.2, 0.3, 0.4], so every optimal discriminator
+// value is a clean fraction: 0.8, 0.6, 0.4, 0.2. Two more generator
+// presets matter: matched (p_g = p_data, the equilibrium) and
+// collapsed (all mass on A, mode collapse). Everything is exact
+// because the world is discrete and tiny.
+// Plain JavaScript, no dependencies. Works in the browser and in Node.
+
+const OUTCOMES = ['A', 'B', 'C', 'D'];
+const P_DATA = [0.4, 0.3, 0.2, 0.1];
+
+// Generator presets. "toy" is the mirrored generator the notebook
+// computes by hand. "matched" is the global optimum of the game.
+// "collapsed" puts every sample on the single most common outcome,
+// the paper's Helvetica scenario in miniature.
+const PRESETS = {
+  toy:       [0.1, 0.2, 0.3, 0.4],
+  matched:   [0.4, 0.3, 0.2, 0.1],
+  collapsed: [1.0, 0.0, 0.0, 0.0]
+};
+
+// Optimal discriminator for a fixed generator, outcome by outcome:
+// D*(x) = p_data(x) / (p_data(x) + p_g(x)). This is the posterior
+// probability that x came from the data when real and fake are shown
+// equally often. Where both distributions give zero (never in this
+// toy) D is undefined and we return 1/2 by convention.
+function optimalDiscriminator(pg) {
+  return P_DATA.map(function (pd, i) {
+    const denom = pd + pg[i];
+    return denom === 0 ? 0.5 : pd / denom;
+  });
+}
+
+// The two halves of the value function, per outcome:
+// dataTerms[x] = p_data(x) * log D*(x), the reward D collects on real
+// samples; genTerms[x] = p_g(x) * log(1 - D*(x)), the reward D
+// collects on fakes (equivalently, the term G tries to push down).
+// A zero probability contributes zero, the 0 log 0 = 0 convention.
+function contributions(pg) {
+  const D = optimalDiscriminator(pg);
+  const dataTerms = P_DATA.map(function (pd, i) {
+    return pd === 0 ? 0 : pd * Math.log(D[i]);
+  });
+  const genTerms = pg.map(function (p, i) {
+    return p === 0 ? 0 : p * Math.log(1 - D[i]);
+  });
+  return { D: D, dataTerms: dataTerms, genTerms: genTerms };
+}
+
+// V(D*, G) = sum_x p_data(x) log D*(x) + p_g(x) log(1 - D*(x)).
+// D maximizes V, G minimizes it. At the optimum p_g = p_data this is
+// -log 4, about -1.3863, and it can never go lower.
+function valueFunction(pg) {
+  const c = contributions(pg);
+  let v = 0;
+  for (let i = 0; i < 4; i++) v += c.dataTerms[i] + c.genTerms[i];
+  return v;
+}
+
+// KL divergence KL(p || q) = sum_x p(x) log(p(x) / q(x)), in nats.
+function kl(p, q) {
+  let total = 0;
+  for (let i = 0; i < p.length; i++) {
+    if (p[i] > 0) total += p[i] * Math.log(p[i] / q[i]);
+  }
+  return total;
+}
+
+// Jensen-Shannon divergence between p_data and p_g:
+// JSD = (1/2) KL(p_data || m) + (1/2) KL(p_g || m), where m is the
+// average distribution (p_data + p_g) / 2. Symmetric, always finite,
+// zero only when the two distributions match, at most log 2.
+function jsd(pg) {
+  const m = P_DATA.map(function (pd, i) { return (pd + pg[i]) / 2; });
+  return 0.5 * kl(P_DATA, m) + 0.5 * kl(pg, m);
+}
+function midpoint(pg) {
+  return P_DATA.map(function (pd, i) { return (pd + pg[i]) / 2; });
+}
+
+// The paper's identity, checked in verify.js for every preset:
+// V(D*, G) = -log 4 + 2 * JSD(p_data || p_g). So once D is optimal,
+// minimizing V over G is exactly minimizing the JSD, whose floor is
+// zero at p_g = p_data.
+function valueFromJsd(pg) {
+  return -Math.log(4) + 2 * jsd(pg);
+}
+
+// Generator partway between the mirrored toy and the matched optimum:
+// pg(t) = (1 - t) * toy + t * p_data. t = 0 is the notebook toy,
+// t = 1 is equilibrium. The lab slider walks this path and V falls
+// monotonically toward -log 4.
+function mixToMatched(t) {
+  return PRESETS.toy.map(function (p, i) {
+    return (1 - t) * p + t * P_DATA[i];
+  });
+}
+
+// Why the original generator objective saturates. If D(G(z)) is the
+// discriminator's score on a fake and we differentiate with respect
+// to D's logit (the raw score before the sigmoid), then:
+//   d/dlogit log(1 - D) = -D        (original objective, minimized)
+//   d/dlogit -log D     = -(1 - D)  (modified objective, minimized)
+// When D confidently rejects fakes, D near 0, the original gradient
+// vanishes while the modified one is near its maximum.
+function gradOriginal(d) { return -d; }
+function gradModified(d) { return -(1 - d); }
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { OUTCOMES, P_DATA, PRESETS, optimalDiscriminator,
+    contributions, valueFunction, kl, jsd, midpoint, valueFromJsd,
+    mixToMatched, gradOriginal, gradModified };
+}
+
+</script>
+<script>
+(function () {
+  var fmt = function (v, d) { return v.toFixed(d === undefined ? 4 : d); };
+  var slider = document.getElementById('mixSlider');
+  var currentPg = PRESETS.toy.slice();
+  var currentName = 'toy';
+
+  function render() {
+    var pg = currentPg;
+    var c = contributions(pg);
+    var html = '<table><tr><th>Outcome</th><th>p_data</th><th></th><th>p_g</th><th></th>' +
+      '<th>D*(x)</th><th>p_data log D*</th><th>p_g log(1-D*)</th></tr>';
+    OUTCOMES.forEach(function (name, i) {
+      html += '<tr><td>' + name + '</td>' +
+        '<td class="num">' + fmt(P_DATA[i], 2) + '</td>' +
+        '<td><div class="bar data" style="width:' + Math.round(P_DATA[i] * 160) + 'px"></div></td>' +
+        '<td class="num">' + fmt(pg[i], 2) + '</td>' +
+        '<td><div class="bar gen" style="width:' + Math.round(pg[i] * 160) + 'px"></div></td>' +
+        '<td class="num">' + fmt(c.D[i]) + '</td>' +
+        '<td class="num">' + fmt(c.dataTerms[i]) + '</td>' +
+        '<td class="num">' + fmt(c.genTerms[i]) + '</td></tr>';
+    });
+    html += '</table>';
+    document.getElementById('distTable').innerHTML = html;
+
+    var V = valueFunction(pg), J = jsd(pg);
+    var st = document.getElementById('toyStatus');
+    if (currentName === 'toy') {
+      st.innerHTML = 'Mirror toy: D* = [0.8000, 0.6000, 0.4000, 0.2000], ' +
+        'V(D*, G) = <span class="big">' + fmt(V) + '</span>, JSD = <span class="big">' + fmt(J) + '</span>. ' +
+        'The midpoint distribution m is uniform, so the two KL halves of the JSD come out equal.';
+    } else if (currentName === 'matched') {
+      st.innerHTML = 'Equilibrium: p_g = p_data, D* = 1/2 on every outcome, JSD = <span class="big">0</span>, ' +
+        'V = <span class="big">' + fmt(V) + '</span> = -log 4, the floor of the game. D can only guess.';
+    } else if (currentName === 'collapsed') {
+      st.innerHTML = 'Collapsed: every fake is A. D*(A) = 2/7, about <span class="big">0.2857</span>, ' +
+        'D* = 1 on B, C, D. JSD = <span class="big">' + fmt(J) + '</span>, ' +
+        'V = <span class="big">' + fmt(V) + '</span>, far above the floor. Plausible samples, wrong distribution.';
+    } else {
+      st.innerHTML = 'Partway there: V(D*, G) = <span class="big">' + fmt(V) + '</span>, ' +
+        'JSD = <span class="big">' + fmt(J) + '</span>. V falls toward -log 4 = -1.3863 as p_g approaches p_data.';
+    }
+
+    var rows = [['Toy (mirror)', PRESETS.toy], ['Matched', PRESETS.matched],
+                ['Collapsed (all A)', PRESETS.collapsed]];
+    html = '<table><tr><th>Generator</th><th>V(D*, G)</th><th>JSD</th>' +
+      '<th>-log 4 + 2 x JSD</th><th>Gap above floor</th></tr>';
+    rows.forEach(function (r) {
+      var v = valueFunction(r[1]), j = jsd(r[1]);
+      html += '<tr><td>' + r[0] + '</td><td class="num">' + fmt(v) + '</td>' +
+        '<td class="num">' + fmt(j) + '</td><td class="num">' + fmt(valueFromJsd(r[1])) + '</td>' +
+        '<td class="num">' + fmt(v + Math.log(4)) + '</td></tr>';
+    });
+    html += '</table>';
+    document.getElementById('identityTable').innerHTML = html;
+  }
+
+  document.querySelectorAll('.presetbtn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.presetbtn').forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      currentName = b.dataset.preset;
+      currentPg = PRESETS[currentName].slice();
+      if (currentName === 'toy') { slider.value = '0'; }
+      if (currentName === 'matched') { slider.value = '1'; }
+      document.getElementById('mixVal').textContent = fmt(parseFloat(slider.value), 2);
+      render();
+    });
+  });
+  slider.addEventListener('input', function () {
+    var t = parseFloat(slider.value);
+    document.getElementById('mixVal').textContent = fmt(t, 2);
+    document.querySelectorAll('.presetbtn').forEach(function (x) { x.classList.remove('on'); });
+    currentName = t === 0 ? 'toy' : (t === 1 ? 'matched' : 'mix');
+    currentPg = mixToMatched(t);
+    render();
+  });
+  render();
+
+  // Gradient saturation table, computed from the core formulas.
+  var html = '<table><tr><th>D(G(z))</th><th>Original: |d/dlogit log(1-D)|</th>' +
+    '<th>Modified: |d/dlogit -log D|</th></tr>';
+  [0.01, 0.1, 0.5, 0.9].forEach(function (d) {
+    html += '<tr><td class="num">' + fmt(d, 2) + '</td>' +
+      '<td class="num">' + fmt(Math.abs(gradOriginal(d)), 2) + '</td>' +
+      '<td class="num">' + fmt(Math.abs(gradModified(d)), 2) + '</td></tr>';
+  });
+  html += '</table>';
+  document.getElementById('gradTable').innerHTML = html;
+})();
+</script>
+</body>
+</html>
