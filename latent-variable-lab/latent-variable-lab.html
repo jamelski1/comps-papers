@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Latent Variable Lab: Blei 2014, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --warn: #b45309;
+    --g1: #2563eb; --g2: #d97706;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --warn: #fbbf24;
+      --g1: #6ea8fe; --g2: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.chipbtn { background: transparent; color: var(--text); border-color: var(--border); padding: 7px 13px; }
+  button.chipbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; line-height: 1.5; }
+  .status .big, .big { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; }
+  .bar { height: 14px; border-radius: 4px; min-width: 2px; }
+  .bar.data { background: var(--g1); }
+  .bar.gen { background: var(--g2); }
+  .legend { font-size: 13.5px; color: var(--muted); margin: 4px 0 0; }
+  .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: -1px; }
+  input[type="range"] { width: 260px; accent-color: var(--accent); }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <h1>Latent Variable Lab</h1>
+  <p class="sub">Blei (2014), "Build, Compute, Critique, Repeat," small enough to run in your browser. One hidden binary cluster, low or high, equally likely before the data; one observation, x = 1, which the low cluster produces 10 percent of the time and the high cluster 90 percent. The toy and numbers are the same ones as the companion notebook (latent-variable-models.ipynb): joint [0.05, 0.45], evidence 0.5, log evidence -0.6931, exact posterior [0.1, 0.9]. Because the latent space has two values, the posterior, the ELBO, and the KL gap are all exact, so variational inference can be checked against the truth.</p>
+
+  <div class="card">
+    <h2>Words to nail down first</h2>
+    <p class="beats">A <b>latent variable</b> is unobserved structure posited by the model: a topic, cluster, factor, or hidden state. The <b>prior</b> p(z) rates latent values before data; the <b>likelihood</b> p(x | z) rates data given a latent value; the <b>evidence</b> p(x) sums the joint over all latent values; the <b>posterior</b> p(z | x) is what inference wants and usually cannot compute exactly. <b>Variational inference</b> replaces the posterior with the closest member q(z) of a tractable family, closeness measured by <b>KL divergence</b>, zero when distributions match and positive otherwise. The <b>ELBO</b> is the objective it maximizes: fit, E_q[log p(x | z)], minus tidiness, KL(q || prior). Plain version: squeeze data into a fuzzy summary, rebuild the data from that summary, and keep the summaries tidy.</p>
+  </div>
+
+  <div class="card">
+    <h2>The toy: one hidden cluster, one observation, one slider</h2>
+    <p class="beats"><b>This is what we start with:</b> prior 50/50, observation x = 1, likelihoods 0.1 and 0.9, so the exact posterior is [0.1, 0.9] and the log evidence is -0.6931. <b>This is what we do:</b> choose q, the variational stand-in, with the presets or the slider r = q(high). The table recomputes the ELBO, its two terms, and the KL gap to the true posterior. Watch the identity hold at every slider position: ELBO + KL(q || posterior) = log evidence, exactly. The bound is tight only at r = 0.9, where q is the posterior.</p>
+    <div class="row" id="presetBtns">
+      <button class="chipbtn presetbtn on" data-preset="prior">q = prior (r = 0.50)</button>
+      <button class="chipbtn presetbtn" data-preset="posterior">q = posterior (r = 0.90)</button>
+      <button class="chipbtn presetbtn" data-preset="overconfident">Overconfident (r = 0.99)</button>
+      <button class="chipbtn presetbtn" data-preset="wrong">Wrong way (r = 0.10)</button>
+    </div>
+    <div class="row">
+      <label for="rSlider">r = q(high): <span class="num" id="rVal">0.50</span></label>
+      <input type="range" id="rSlider" min="0.01" max="0.99" step="0.01" value="0.5">
+    </div>
+    <div id="distTable"></div>
+    <p class="legend"><span class="swatch" style="background:var(--g1)"></span>exact posterior<span class="swatch" style="background:var(--g2)"></span>q</p>
+    <div class="status" id="toyStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 1: The identity that makes variational inference work</h2>
+    <p class="beats"><b>This is what we have:</b> log evidence = ELBO + KL(q || posterior), for every q, no approximation. The log evidence does not depend on q, and KL is never negative, so the ELBO is a lower bound on the log evidence and maximizing it is exactly minimizing the KL gap to a posterior we cannot compute. That is the whole trick. At q = prior the ELBO is -1.2040 and the gap is 0.5108. At q = posterior the gap is zero and the ELBO touches -0.6931. In real models the family is restricted, mean field being the standard choice, so the gap never fully closes and the ELBO stays a bound, not an equality.</p>
+    <div id="identityTable"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 2: Fit against tidiness</h2>
+    <p class="beats"><b>This is what we do:</b> read the ELBO as a trade. Fit rewards q for mass on clusters that explain the data; tidiness, KL(q || prior), prices straying from the prior. Moving r from 0.5 to 0.9 improves fit from -1.2040 to -0.3251 while tidiness grows from 0 to 0.3681; fit wins, ELBO rises to -0.6931. Push to r = 0.99 and fit improves slightly more, to -0.1273, but tidiness balloons to 0.6371 and the ELBO falls to -0.7645. Overconfidence is expensive, and the tidiness term is the price. The posterior is exactly the balance point of the trade.</p>
+  </div>
+
+  <div class="card">
+    <h2>Step 3: Directed, undirected, and the papers on this list</h2>
+    <p class="beats"><b>This is what we have:</b> directed models tell a sampling story, latent variables first, data given them. LDA (paper 10) draws topic proportions, then a topic per word, then the word. Factorial HMMs (paper 15) run several hidden chains whose combination produces each observation. Mixed membership blockmodels (paper 18) draw a group per interaction endpoint and price the edge from the block matrix. Undirected models, an RBM being the standard case, assign an energy score to each joint configuration and divide by a partition function summed over all configurations, usually intractable. Blei's survey lives mostly on the directed Bayesian side: specify prior and likelihood, approximate the posterior, predict, critique.</p>
+  </div>
+
+  <div class="card">
+    <h2>Step 4: Amortized inference and the VAE</h2>
+    <p class="beats"><b>This is what we do:</b> replace per-data-point variational optimization with a network. In the variational autoencoder of Kingma and Welling (2013), the encoder maps data to the mean and variance of a continuous Gaussian latent, the fuzzy summary; the decoder rebuilds data from a sample of that summary. Training maximizes the same ELBO as this lab: reconstruction fit minus KL(q || prior), prior a standard normal. Amortization changes how q is produced, one forward pass, shared across the dataset; it leaves the objective, and the identity above, untouched. The discrete codebook cousin is VQ-VAE, the autoencoder inside Stable Diffusion from paper 1; the standard VAE latent is continuous.</p>
+  </div>
+
+  <div class="card">
+    <h2>Build, compute, critique, repeat</h2>
+    <p class="beats">The title is the thesis. Build latent structure that encodes a hypothesis about the data. Compute an approximate posterior, variational inference for scale, MCMC as the slower gold standard. Critique with held-out likelihood, which measures predictive fit but not whether the latent structure means anything, and posterior predictive checks, simulating replicated data and comparing it against the real thing so failures point at specific modeling choices. Then repeat with a revised model. Limitations to name cold: mean field q cannot represent posterior correlations and runs overconfident; the ELBO gap is unknown, so ELBO comparisons can reward a tighter bound over a better model; latent variables are often identifiable only up to permutation or rotation; and when the task is pure prediction with no compact hidden structure to find, a discriminative model is usually the right tool instead. After deep learning the ELBO is everywhere, VAEs and diffusion bounds included; the critique step is the part most often skipped.</p>
+  </div>
+
+  <p class="foot">Companion notebook: latent-variable-models.ipynb, same toy, same numbers, with checkpoint questions. Paper: David M. Blei, "Build, Compute, Critique, Repeat: Data Analysis with Latent Variable Models," Annual Review of Statistics and Its Application, 2014, paper 20 on the comps reading list.</p>
+</div>
+
+<script>
+// Latent Variable Lab core: Blei (2014), "Build, Compute, Critique,
+// Repeat: Data Analysis with Latent Variable Models," on the same
+// toy and the same numbers as the companion notebook
+// (latent-variable-models.ipynb). One hidden binary cluster z in
+// {low, high}, prior [0.5, 0.5], one observation x = 1 with
+// likelihood p(x = 1 | z) = [0.1, 0.9]. Joint [0.05, 0.45],
+// evidence 0.5, log evidence -0.6931, exact posterior [0.1, 0.9].
+// The variational distribution q is one number, r = q(high).
+// Everything is exact because the latent space has two values.
+// Plain JavaScript, no dependencies. Works in the browser and in Node.
+
+const CLUSTERS = ['low', 'high'];
+const PRIOR = [0.5, 0.5];        // p(z)
+const LIKELIHOOD = [0.1, 0.9];   // p(x = 1 | z), we observed x = 1
+
+// q presets. "prior" ignores the observation. "posterior" is the
+// exact answer, where the ELBO touches the log evidence.
+// "overconfident" claims more certainty than one observation
+// supports. "wrong" leans to the cluster the data argues against.
+const PRESETS = {
+  prior: 0.5,
+  posterior: 0.9,
+  overconfident: 0.99,
+  wrong: 0.1
+};
+
+function joint() {
+  return PRIOR.map(function (p, i) { return p * LIKELIHOOD[i]; });
+}
+function evidence() {
+  const j = joint();
+  return j[0] + j[1];
+}
+function logEvidence() { return Math.log(evidence()); }
+function posterior() {
+  const j = joint(), e = evidence();
+  return j.map(function (v) { return v / e; });
+}
+function qDist(r) { return [1 - r, r]; }
+
+// KL divergence KL(p || q) = sum_z p(z) log(p(z) / q(z)), in nats.
+function kl(p, q) {
+  let total = 0;
+  for (let i = 0; i < p.length; i++) {
+    if (p[i] > 0) total += p[i] * Math.log(p[i] / q[i]);
+  }
+  return total;
+}
+
+// The two ELBO terms. fit = E_q[log p(x | z)] rewards q for mass on
+// clusters that explain the data. tidiness = KL(q || prior) prices
+// straying from the prior. ELBO = fit - tidiness.
+function fit(r) {
+  const q = qDist(r);
+  return q[0] * Math.log(LIKELIHOOD[0]) + q[1] * Math.log(LIKELIHOOD[1]);
+}
+function tidiness(r) { return kl(qDist(r), PRIOR); }
+function elbo(r) { return fit(r) - tidiness(r); }
+
+// The gap: KL(q || posterior). The identity the whole lab rests on:
+// log evidence = ELBO + KL(q || posterior), for every q. Since KL
+// is never negative, the ELBO lower-bounds the log evidence, and
+// maximizing the ELBO is exactly minimizing this gap.
+function klGap(r) { return kl(qDist(r), posterior()); }
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { CLUSTERS, PRIOR, LIKELIHOOD, PRESETS, joint,
+    evidence, logEvidence, posterior, qDist, kl, fit, tidiness,
+    elbo, klGap };
+}
+
+</script>
+
+<script>
+function fmt(x) { return x.toFixed(4); }
+let currentR = 0.5;
+function render() {
+  const r = currentR, q = qDist(r), post = posterior(), j = joint();
+  document.getElementById('rVal').textContent = r.toFixed(2);
+  let html = '<table><tr><th>cluster</th><th>prior</th><th>p(x=1|z)</th><th>joint</th><th>posterior</th><th>q</th><th></th></tr>';
+  for (let i = 0; i < 2; i++) {
+    html += '<tr><td>' + CLUSTERS[i] + '</td><td class="num">' + PRIOR[i].toFixed(2) +
+      '</td><td class="num">' + LIKELIHOOD[i].toFixed(2) + '</td><td class="num">' + j[i].toFixed(2) +
+      '</td><td class="num">' + post[i].toFixed(2) + '</td><td class="num">' + q[i].toFixed(2) +
+      '</td><td style="width:34%"><div class="bar data" style="width:' + (post[i]*100) + '%"></div>' +
+      '<div class="bar gen" style="width:' + (q[i]*100) + '%;margin-top:3px"></div></td></tr>';
+  }
+  html += '</table>';
+  document.getElementById('distTable').innerHTML = html;
+  document.getElementById('toyStatus').innerHTML =
+    'ELBO = <span class="big">' + fmt(elbo(r)) + '</span> = fit ' + fmt(fit(r)) +
+    ' minus tidiness ' + fmt(tidiness(r)) + '. KL gap to posterior = <span class="big">' +
+    fmt(klGap(r)) + '</span>. Sum = ' + fmt(elbo(r) + klGap(r)) +
+    ', the log evidence ' + fmt(logEvidence()) + '.';
+  const rows = [0.1, 0.3, 0.5, 0.7, 0.9, 0.99];
+  let t = '<table><tr><th>r = q(high)</th><th>fit</th><th>KL(q||prior)</th><th>ELBO</th><th>KL(q||posterior)</th><th>ELBO + KL</th></tr>';
+  for (const v of rows) {
+    t += '<tr><td class="num">' + v.toFixed(2) + '</td><td class="num">' + fmt(fit(v)) +
+      '</td><td class="num">' + fmt(tidiness(v)) + '</td><td class="num">' + fmt(elbo(v)) +
+      '</td><td class="num">' + fmt(klGap(v)) + '</td><td class="num">' + fmt(elbo(v) + klGap(v)) + '</td></tr>';
+  }
+  t += '</table>';
+  document.getElementById('identityTable').innerHTML = t;
+}
+document.querySelectorAll('.presetbtn').forEach(function (b) {
+  b.addEventListener('click', function () {
+    document.querySelectorAll('.presetbtn').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    currentR = PRESETS[b.dataset.preset];
+    document.getElementById('rSlider').value = currentR;
+    render();
+  });
+});
+document.getElementById('rSlider').addEventListener('input', function (e) {
+  document.querySelectorAll('.presetbtn').forEach(x => x.classList.remove('on'));
+  currentR = parseFloat(e.target.value);
+  render();
+});
+render();
+</script>
+</body>
+</html>
