@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VAE Lab: Kingma and Welling 2013, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --warn: #b45309;
+    --g1: #2563eb; --g2: #d97706;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --warn: #fbbf24;
+      --g1: #6ea8fe; --g2: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.chipbtn { background: transparent; color: var(--text); border-color: var(--border); padding: 7px 13px; }
+  button.chipbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; line-height: 1.5; }
+  .status .big, .big { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; }
+  input[type="range"] { width: 240px; accent-color: var(--accent); }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <h1>VAE Lab</h1>
+  <p class="sub">Kingma and Welling (2013), "Auto-Encoding Variational Bayes," small enough to run in your browser. Supplemental reading, not one of the 30 comps papers: the neural version of Blei (2014), paper 20. One continuous latent dimension, prior N(0, 1), decoder p(x | z) = N(z, 0.5^2). The toy and numbers are the same ones as the companion notebook (auto-encoding-variational-bayes.ipynb): point A, x = 1.0, encoder mu = 0.8, sigma = 0.6, KL 0.5108, ELBO -1.5366; point B, x = -0.5, mu = -0.4, sigma = 0.8, KL 0.1231, ELBO -1.6489. Squeeze data into a fuzzy summary, rebuild the data from that summary, keep the summaries tidy.</p>
+
+  <div class="card">
+    <h2>Words to nail down first</h2>
+    <p class="beats">The <b>encoder</b> reads data x and outputs a mean mu and standard deviation sigma, defining the approximate posterior q(z | x) = N(mu, sigma^2), the fuzzy summary. The latent is <b>continuous</b>; the discrete codebook cousin is VQ-VAE, the autoencoder inside Stable Diffusion from paper 1. The <b>decoder</b> p(x | z) rebuilds data from a latent sample. <b>Amortized inference</b> means one encoder network predicts q's parameters for every data point, instead of optimizing them per point as in LDA (paper 10) or MMSB (paper 18). Training maximizes the <b>ELBO</b>: reconstruction fit, E_q[log p(x | z)], minus tidiness, KL(q || prior), the same objective as the Latent Variable Lab, with q now produced by a network.</p>
+  </div>
+
+  <div class="card">
+    <h2>The toy: one fuzzy summary, two sliders</h2>
+    <p class="beats"><b>This is what we start with:</b> point A, x = 1.0, and an encoder summary you control with the mu and sigma sliders. <b>This is what we do:</b> watch reconstruction, KL, and ELBO recompute live. The presets replay the notebook table. Overconfident rebuilds best and still loses, because certainty is priced by the KL term. The prior summary is perfectly tidy and rebuilds terribly. The encoder's balance point is where the trade settles.</p>
+    <div class="row" id="presetBtns">
+      <button class="chipbtn presetbtn on" data-preset="A">A encoder (mu 0.8, sigma 0.6)</button>
+      <button class="chipbtn presetbtn" data-preset="B">B encoder (x -0.5)</button>
+      <button class="chipbtn presetbtn" data-preset="prior">q = prior</button>
+      <button class="chipbtn presetbtn" data-preset="overconfident">Overconfident (sigma 0.1)</button>
+      <button class="chipbtn presetbtn" data-preset="drifted">Drifted (mu 2.0)</button>
+      <button class="chipbtn presetbtn" data-preset="fuzzy">Too fuzzy (sigma 2.0)</button>
+    </div>
+    <div class="row">
+      <label for="muSlider">mu: <span class="num" id="muVal">0.80</span></label>
+      <input type="range" id="muSlider" min="-2" max="2.5" step="0.05" value="0.8">
+      <label for="sigmaSlider">sigma: <span class="num" id="sigmaVal">0.60</span></label>
+      <input type="range" id="sigmaSlider" min="0.05" max="2.5" step="0.05" value="0.6">
+    </div>
+    <div class="status" id="toyStatus"></div>
+    <div id="caseTable" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 1: Keeping summaries tidy, the closed-form KL</h2>
+    <p class="beats"><b>This is what we have:</b> KL(N(mu, sigma^2) || N(0, 1)) = 0.5 * (mu^2 + sigma^2 - log sigma^2 - 1), exact, no sampling. It is zero only at mu = 0, sigma = 1, the prior itself. Drift charges mu^2. Overconfidence charges -log sigma^2, which explodes as sigma shrinks: point A at sigma 0.1 pays KL 2.1276 against 0.5108 at sigma 0.6. Excess fuzz charges sigma^2. That is why summaries stay fuzzy: the tidiness term forbids both collapse to a point and wandering off, and it is what makes prior sampling work at generation time.</p>
+  </div>
+
+  <div class="card">
+    <h2>Step 2: The reparameterization trick</h2>
+    <p class="beats"><b>This is what we do:</b> draw epsilon from N(0, 1), outside the network, and set z = mu + sigma * epsilon. For point A, drag epsilon and watch z, the squared error, and the gradients. dz/dmu = 1 and dz/dsigma = epsilon, so the reconstruction gradient reaches the encoder by the chain rule. Sample z directly from q instead and the sampling step is a wall: no gradient flows. The trick turns sampling from a wall into a wire, and one epsilon per data point per minibatch step is enough in practice.</p>
+    <div class="row">
+      <label for="epsSlider">epsilon: <span class="num" id="epsVal">0.0</span></label>
+      <input type="range" id="epsSlider" min="-2" max="2" step="0.1" value="0">
+    </div>
+    <div class="status" id="epsStatus"></div>
+    <div id="gradTable" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 3: Generation, and the contrasts to have ready</h2>
+    <p class="beats"><b>This is what this is:</b> generation discards the encoder, samples z from the prior, and decodes. It works only because the KL term kept summaries in prior territory during training. Against the GAN (paper 19): one-step generation and sharp samples, but no encoder, no explicit likelihood, mode collapse; the VAE trains stably with a usable latent space and softer, averaged samples. Against diffusion (paper 1): also a variational bound, but over a long denoising chain, iterative generation for sample quality; the VAE is the one-step member of the family. Known failure mode: posterior collapse, where a strong decoder lets q ignore the data and sit at the prior, and the latent carries nothing.</p>
+  </div>
+
+  <p class="foot">Companion notebook: auto-encoding-variational-bayes.ipynb, same toy, same numbers, with checkpoint questions. Paper: Diederik P. Kingma and Max Welling, "Auto-Encoding Variational Bayes," 2013, ICLR 2014. Supplemental reading, not one of the 30 comps papers; pairs with Blei (2014), paper 20.</p>
+</div>
+
+<script>
+// VAE Lab core: Kingma and Welling (2013), "Auto-Encoding
+// Variational Bayes," supplemental reading (not one of the 30
+// comps papers), on the same toy and the same numbers as the
+// companion notebook (auto-encoding-variational-bayes.ipynb).
+// One-dimensional continuous latent z, prior N(0, 1), decoder
+// p(x | z) = N(z, 0.5^2). The encoder outputs (mu, sigma) for
+// each data point, defining q(z | x) = N(mu, sigma^2): squeeze
+// data into a fuzzy summary, rebuild the data from that summary,
+// keep the summaries tidy. Everything is exact: the KL to the
+// prior has a closed form and the reconstruction expectation
+// splits into (x - mu)^2 + sigma^2.
+// Plain JavaScript, no dependencies. Works in the browser and in Node.
+
+const DECODER_SD = 0.5;
+
+// The two data points and their encoder outputs.
+const POINTS = {
+  A: { x: 1.0, mu: 0.8, sigma: 0.6 },
+  B: { x: -0.5, mu: -0.4, sigma: 0.8 }
+};
+
+// Summary presets, all scored against point A's x = 1.0 except
+// "B", which is point B's own encoder summary at x = -0.5.
+// "prior" ignores the data. "overconfident" squeezes sigma and
+// pays for certainty in KL. "drifted" wanders from the prior.
+// "fuzzy" keeps the center and inflates sigma.
+const PRESETS = {
+  A: { x: 1.0, mu: 0.8, sigma: 0.6 },
+  B: { x: -0.5, mu: -0.4, sigma: 0.8 },
+  prior: { x: 1.0, mu: 0.0, sigma: 1.0 },
+  overconfident: { x: 1.0, mu: 0.8, sigma: 0.1 },
+  drifted: { x: 1.0, mu: 2.0, sigma: 0.6 },
+  fuzzy: { x: 1.0, mu: 0.8, sigma: 2.0 }
+};
+
+// Tidiness: KL(N(mu, sigma^2) || N(0, 1)) in closed form, nats.
+// Zero exactly at mu = 0, sigma = 1; grows with drift (mu^2),
+// overconfidence (-log sigma^2), and excess fuzz (sigma^2).
+function klToPrior(mu, sigma) {
+  return 0.5 * (mu * mu + sigma * sigma - Math.log(sigma * sigma) - 1);
+}
+
+// Fit: E_q[log p(x | z)] for p(x | z) = N(z, DECODER_SD^2).
+// Expected squared error splits into center error plus fuzz.
+function reconTerm(x, mu, sigma) {
+  const c = -0.5 * Math.log(2 * Math.PI * DECODER_SD * DECODER_SD);
+  const expectedSqErr = (x - mu) * (x - mu) + sigma * sigma;
+  return c - expectedSqErr / (2 * DECODER_SD * DECODER_SD);
+}
+
+function elbo(x, mu, sigma) {
+  return reconTerm(x, mu, sigma) - klToPrior(mu, sigma);
+}
+
+// The reparameterization trick: z = mu + sigma * epsilon, with
+// epsilon ~ N(0, 1) drawn outside the network. dz/dmu = 1 and
+// dz/dsigma = epsilon, so gradients reach the encoder.
+function sampleZ(mu, sigma, epsilon) { return mu + sigma * epsilon; }
+function sqLoss(x, z) { return (x - z) * (x - z); }
+function dLossDMu(x, mu, sigma, epsilon) {
+  return -2 * (x - sampleZ(mu, sigma, epsilon));
+}
+function dLossDSigma(x, mu, sigma, epsilon) {
+  return -2 * (x - sampleZ(mu, sigma, epsilon)) * epsilon;
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { DECODER_SD, POINTS, PRESETS, klToPrior,
+    reconTerm, elbo, sampleZ, sqLoss, dLossDMu, dLossDSigma };
+}
+</script>
+
+<script>
+function fmt(x) { return x.toFixed(4); }
+let cur = { x: 1.0, mu: 0.8, sigma: 0.6 };
+function render() {
+  document.getElementById('muVal').textContent = cur.mu.toFixed(2);
+  document.getElementById('sigmaVal').textContent = cur.sigma.toFixed(2);
+  document.getElementById('toyStatus').innerHTML =
+    'x = ' + cur.x.toFixed(1) + ', summary N(' + cur.mu.toFixed(2) + ', ' +
+    cur.sigma.toFixed(2) + '^2). ELBO = <span class="big">' + fmt(elbo(cur.x, cur.mu, cur.sigma)) +
+    '</span> = reconstruction ' + fmt(reconTerm(cur.x, cur.mu, cur.sigma)) +
+    ' minus KL ' + fmt(klToPrior(cur.mu, cur.sigma)) + '.';
+  const names = [['A encoder', 'A'], ['B encoder', 'B'], ['q = prior', 'prior'],
+    ['overconfident', 'overconfident'], ['drifted', 'drifted'], ['too fuzzy', 'fuzzy']];
+  let t = '<table><tr><th>case</th><th>x</th><th>mu</th><th>sigma</th><th>recon</th><th>KL</th><th>ELBO</th></tr>';
+  for (const [label, key] of names) {
+    const p = PRESETS[key];
+    t += '<tr><td>' + label + '</td><td class="num">' + p.x.toFixed(1) +
+      '</td><td class="num">' + p.mu.toFixed(1) + '</td><td class="num">' + p.sigma.toFixed(1) +
+      '</td><td class="num">' + fmt(reconTerm(p.x, p.mu, p.sigma)) +
+      '</td><td class="num">' + fmt(klToPrior(p.mu, p.sigma)) +
+      '</td><td class="num">' + fmt(elbo(p.x, p.mu, p.sigma)) + '</td></tr>';
+  }
+  t += '</table>';
+  document.getElementById('caseTable').innerHTML = t;
+  renderEps();
+}
+function renderEps() {
+  const eps = parseFloat(document.getElementById('epsSlider').value);
+  document.getElementById('epsVal').textContent = eps.toFixed(1);
+  const mu = 0.8, sigma = 0.6, x = 1.0, z = sampleZ(mu, sigma, eps);
+  document.getElementById('epsStatus').innerHTML =
+    'Point A: z = 0.8 + 0.6 * (' + eps.toFixed(1) + ') = <span class="big">' + z.toFixed(2) +
+    '</span>. Squared error = ' + fmt(sqLoss(x, z)) +
+    ', d loss/d mu = ' + fmt(dLossDMu(x, mu, sigma, eps)) +
+    ', d loss/d sigma = ' + fmt(dLossDSigma(x, mu, sigma, eps)) + '.';
+  let t = '<table><tr><th>epsilon</th><th>z</th><th>(x-z)^2</th><th>d loss/d mu</th><th>d loss/d sigma</th></tr>';
+  for (const e of [-1.0, -0.5, 0.0, 0.5, 1.0]) {
+    const zz = sampleZ(mu, sigma, e);
+    t += '<tr><td class="num">' + e.toFixed(1) + '</td><td class="num">' + zz.toFixed(2) +
+      '</td><td class="num">' + fmt(sqLoss(x, zz)) +
+      '</td><td class="num">' + fmt(dLossDMu(x, mu, sigma, e)) +
+      '</td><td class="num">' + fmt(dLossDSigma(x, mu, sigma, e)) + '</td></tr>';
+  }
+  t += '</table>';
+  document.getElementById('gradTable').innerHTML = t;
+}
+document.querySelectorAll('.presetbtn').forEach(function (b) {
+  b.addEventListener('click', function () {
+    document.querySelectorAll('.presetbtn').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    const p = PRESETS[b.dataset.preset];
+    cur = { x: p.x, mu: p.mu, sigma: p.sigma };
+    document.getElementById('muSlider').value = cur.mu;
+    document.getElementById('sigmaSlider').value = cur.sigma;
+    render();
+  });
+});
+document.getElementById('muSlider').addEventListener('input', function (e) {
+  document.querySelectorAll('.presetbtn').forEach(x => x.classList.remove('on'));
+  cur.mu = parseFloat(e.target.value);
+  render();
+});
+document.getElementById('sigmaSlider').addEventListener('input', function (e) {
+  document.querySelectorAll('.presetbtn').forEach(x => x.classList.remove('on'));
+  cur.sigma = parseFloat(e.target.value);
+  render();
+});
+document.getElementById('epsSlider').addEventListener('input', renderEps);
+render();
+</script>
+</body>
+</html>
