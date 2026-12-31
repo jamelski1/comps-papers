@@ -55,7 +55,7 @@
 
   <div class="grid" id="grid"></div>
 
-  <footer>Built so far: 5 live apps, 1 paper already presented. The rest join as their study blocks come up, heavy phase Dec 19, 2026 to Jan 8, 2027, double tap Jan 9 to 14, 2027. This gallery is updated each time a new app ships.</footer>
+  <footer>Built so far: 19 live apps on the 30-paper list, 1 paper already presented, plus Supplemental 1. Heavy phase to Jan 8, 2027, double tap Jan 9 to 14, 2027. This gallery is updated each time a new app ships.</footer>
 </div>
 
 <script>
@@ -89,7 +89,8 @@ const PAPERS = [
   { n: 27, cite: "Krizhevsky et al. (2017)", topic: "AlexNet: ImageNet classification with deep convolutional neural networks.", date: "First pass: Jan 7, 2027", status: "todo", statusText: "Not built yet", links: [] },
   { n: 28, cite: "Schölkopf et al. (2021)", topic: "Toward causal representation learning.", date: "First pass: Jan 7, 2027", status: "todo", statusText: "Not built yet", links: [] },
   { n: 29, cite: "Angwin et al. (2016)", topic: "Machine bias: the ProPublica analysis of the COMPAS risk assessment tool.", date: "First pass: Jan 8, 2027", status: "todo", statusText: "Not built yet", links: [] },
-  { n: 30, cite: "Ruder (2016)", topic: "An overview of gradient descent optimization algorithms, from SGD to Adam.", date: "First pass: Jan 8, 2027", status: "todo", statusText: "Not built yet", links: [] }
+  { n: 30, cite: "Ruder (2016)", topic: "An overview of gradient descent optimization algorithms, from SGD to Adam.", date: "First pass: Jan 8, 2027", status: "todo", statusText: "Not built yet", links: [] },
+  { n: "S1", cite: "Kingma and Welling (2013)", topic: "Supplemental: auto-encoding variational Bayes, the variational autoencoder and the reparameterization trick.", date: "Supplemental reading, added Dec 31, 2026", status: "live", statusText: "Live app (supplemental)", links: [["Open VAE Lab", "https://vae-lab.onrender.com", "open"], ["Code on the kingma branch", "https://github.com/jamelski1/comps-papers/tree/kingma"], ["AI-ML Exam Study notebook", "https://notebook.google.com/notebook/bf603d9b-c734-4dd5-b1de-e3e85a2af8c1"]] }
 ];
 
 const grid = document.getElementById('grid');
@@ -116,7 +117,7 @@ function render(list) {
       linksHtml;
     grid.appendChild(card);
   });
-  count.textContent = 'Showing ' + list.length + ' of 30 papers';
+  count.textContent = 'Showing ' + list.length + ' of 30 papers plus supplemental';
 }
 
 document.getElementById('filter').addEventListener('input', e => {
