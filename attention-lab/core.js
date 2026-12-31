@@ -125,9 +125,69 @@ function attentionParamsPerLayer() {
 }
 function ffnParamsPerLayer() { return 2 * BASE.dModel * BASE.dFF; }
 
+
+// Deep walkthrough: the paper's real setup shrunk to a toy you can
+// see whole. Real: d_model = 512, h = 8 heads, d_k = d_v = 64.
+// Toy: 2 words ("cat", "sat"), d_model = 4, h = 2 heads,
+// d_k = d_v = 2. Each head does not chop the 4-number vector into
+// pieces; it multiplies by learned projection matrices that shrink
+// 4 to 2, exactly as the paper shrinks 512 to 64. Every number in
+// the walkthrough section is computed here from these matrices.
+const DEEP_TOKENS = ['cat', 'sat'];
+const DEEP_X = [
+  [1, 0, 1, 0],   // cat
+  [0, 1, 0, 1]    // sat
+];
+// Head 1 projections, each 4 x 2.
+const DEEP_W1Q = [[0.5, 0], [0, 0.5], [0.5, 0], [0, 0.5]];
+const DEEP_W1K = [[1, 0], [0, 1], [1, 0], [0, 1]];
+const DEEP_W1V = [[1, 0], [0, 1], [1, 0], [0, 1]];
+// Head 2 projections, each 4 x 2, chosen so head 2 blends both
+// words equally: different learned matrices, different relationship.
+const DEEP_W2Q = [[0.5, 0.5], [0.5, 0.5], [0.5, 0.5], [0.5, 0.5]];
+const DEEP_W2K = [[0.5, 0], [0.5, 0], [0.5, 0], [0.5, 0]];
+const DEEP_W2V = [[0.5, 0], [0, 0.5], [0.5, 0], [0, 0.5]];
+// Output projection, 4 x 4 here, 512 x 512 in the paper. Mixes the
+// concatenated heads back to d_model so layers can stack.
+const DEEP_WO = [[1, 0, 0.5, 0], [0, 1, 0, 0.5],
+                 [0.5, 0, 1, 0], [0, 0.5, 0, 1]];
+
+// One head end to end: project, score, scale, softmax, weighted sum.
+// causal applies the decoder mask (position i cannot see j > i).
+function deepHead(WQh, WKh, WVh, causal) {
+  const Q = matmul(DEEP_X, WQh);
+  const K = matmul(DEEP_X, WKh);
+  const V = matmul(DEEP_X, WVh);
+  const rawScores = matmul(Q, transpose(K));
+  const scaledScores = rawScores.map(function (row, i) {
+    return row.map(function (v, j) {
+      if (causal && j > i) return -Infinity;
+      return v / Math.sqrt(2);
+    });
+  });
+  const W = scaledScores.map(softmaxRow);
+  const out = matmul(W, V);
+  return { Q: Q, K: K, V: V, rawScores: rawScores,
+           scaledScores: scaledScores, weights: W, out: out };
+}
+
+function deepWalkthrough() {
+  const head1 = deepHead(DEEP_W1Q, DEEP_W1K, DEEP_W1V, false);
+  const head2 = deepHead(DEEP_W2Q, DEEP_W2K, DEEP_W2V, false);
+  const head1Masked = deepHead(DEEP_W1Q, DEEP_W1K, DEEP_W1V, true);
+  const concat = head1.out.map(function (row, i) {
+    return row.concat(head2.out[i]);
+  });
+  const finalOut = matmul(concat, DEEP_WO);
+  return { head1: head1, head2: head2, head1Masked: head1Masked,
+           concat: concat, finalOut: finalOut };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { TOKENS, D_MODEL, D_K, X, WQ, WK, WV, matmul,
     transpose, queries, keys, values, scores, softmaxRow, weights,
     outputs, permutedOutputs, positionalEncoding, BASE, headParams,
-    allHeadsParams, attentionParamsPerLayer, ffnParamsPerLayer };
+    allHeadsParams, attentionParamsPerLayer, ffnParamsPerLayer,
+    DEEP_TOKENS, DEEP_X, DEEP_W1Q, DEEP_W1K, DEEP_W1V, DEEP_W2Q,
+    DEEP_W2K, DEEP_W2V, DEEP_WO, deepHead, deepWalkthrough };
 }

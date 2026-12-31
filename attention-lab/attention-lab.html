@@ -43,6 +43,19 @@
   .legend { font-size: 13.5px; color: var(--muted); margin: 4px 0 0; }
   .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: -1px; }
   input[type="range"] { width: 260px; accent-color: var(--accent); }
+
+  .matwrap { display: inline-block; vertical-align: top; margin: 6px 18px 10px 0; }
+  .matcap { font-size: 13.5px; color: var(--muted); margin: 0 0 4px; }
+  .matcap b { color: var(--text); }
+  table.mat { width: auto; font-size: 14.5px; }
+  table.mat td, table.mat th { padding: 5px 10px; text-align: right; }
+  table.mat th.rowlab { text-align: left; color: var(--muted); }
+  .arith { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13.5px;
+    line-height: 1.7; background: var(--surface2); border-radius: 8px;
+    padding: 10px 14px; margin: 10px 0; overflow-x: auto; white-space: nowrap; }
+  .stepnav { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 14px 0 4px; }
+  .stepnav .where { color: var(--muted); font-size: 14.5px; }
+  button:disabled { opacity: 0.4; cursor: default; }
 </style>
 </head>
 <body>
@@ -71,6 +84,18 @@
     </div>
     <div id="weightTable"></div>
     <div class="status" id="toyStatus"></div>
+  </div>
+
+
+  <div class="card">
+    <h2>Deep walkthrough: 512 shrunk to 4, 8 heads shrunk to 2</h2>
+    <p class="beats">The toggle toy above runs one head. This section runs the whole multi-head mechanism end to end at a size you can see whole: two words, "cat" and "sat," embedding size 4 instead of 512, two heads instead of eight, so each head works in dimension 2 instead of 64. Same equations as the paper, every matrix shown, every shape labeled, weighted sums done as multiply first, then add, slot by slot. Step through it in order; each step uses only numbers from the step before.</p>
+    <div id="deepStep"></div>
+    <div class="stepnav">
+      <button class="chipbtn" id="deepPrev">Previous step</button>
+      <button class="chipbtn" id="deepNext">Next step</button>
+      <span class="where" id="deepWhere"></span>
+    </div>
   </div>
 
   <div class="card">
@@ -226,11 +251,71 @@ function attentionParamsPerLayer() {
 }
 function ffnParamsPerLayer() { return 2 * BASE.dModel * BASE.dFF; }
 
+
+// Deep walkthrough: the paper's real setup shrunk to a toy you can
+// see whole. Real: d_model = 512, h = 8 heads, d_k = d_v = 64.
+// Toy: 2 words ("cat", "sat"), d_model = 4, h = 2 heads,
+// d_k = d_v = 2. Each head does not chop the 4-number vector into
+// pieces; it multiplies by learned projection matrices that shrink
+// 4 to 2, exactly as the paper shrinks 512 to 64. Every number in
+// the walkthrough section is computed here from these matrices.
+const DEEP_TOKENS = ['cat', 'sat'];
+const DEEP_X = [
+  [1, 0, 1, 0],   // cat
+  [0, 1, 0, 1]    // sat
+];
+// Head 1 projections, each 4 x 2.
+const DEEP_W1Q = [[0.5, 0], [0, 0.5], [0.5, 0], [0, 0.5]];
+const DEEP_W1K = [[1, 0], [0, 1], [1, 0], [0, 1]];
+const DEEP_W1V = [[1, 0], [0, 1], [1, 0], [0, 1]];
+// Head 2 projections, each 4 x 2, chosen so head 2 blends both
+// words equally: different learned matrices, different relationship.
+const DEEP_W2Q = [[0.5, 0.5], [0.5, 0.5], [0.5, 0.5], [0.5, 0.5]];
+const DEEP_W2K = [[0.5, 0], [0.5, 0], [0.5, 0], [0.5, 0]];
+const DEEP_W2V = [[0.5, 0], [0, 0.5], [0.5, 0], [0, 0.5]];
+// Output projection, 4 x 4 here, 512 x 512 in the paper. Mixes the
+// concatenated heads back to d_model so layers can stack.
+const DEEP_WO = [[1, 0, 0.5, 0], [0, 1, 0, 0.5],
+                 [0.5, 0, 1, 0], [0, 0.5, 0, 1]];
+
+// One head end to end: project, score, scale, softmax, weighted sum.
+// causal applies the decoder mask (position i cannot see j > i).
+function deepHead(WQh, WKh, WVh, causal) {
+  const Q = matmul(DEEP_X, WQh);
+  const K = matmul(DEEP_X, WKh);
+  const V = matmul(DEEP_X, WVh);
+  const rawScores = matmul(Q, transpose(K));
+  const scaledScores = rawScores.map(function (row, i) {
+    return row.map(function (v, j) {
+      if (causal && j > i) return -Infinity;
+      return v / Math.sqrt(2);
+    });
+  });
+  const W = scaledScores.map(softmaxRow);
+  const out = matmul(W, V);
+  return { Q: Q, K: K, V: V, rawScores: rawScores,
+           scaledScores: scaledScores, weights: W, out: out };
+}
+
+function deepWalkthrough() {
+  const head1 = deepHead(DEEP_W1Q, DEEP_W1K, DEEP_W1V, false);
+  const head2 = deepHead(DEEP_W2Q, DEEP_W2K, DEEP_W2V, false);
+  const head1Masked = deepHead(DEEP_W1Q, DEEP_W1K, DEEP_W1V, true);
+  const concat = head1.out.map(function (row, i) {
+    return row.concat(head2.out[i]);
+  });
+  const finalOut = matmul(concat, DEEP_WO);
+  return { head1: head1, head2: head2, head1Masked: head1Masked,
+           concat: concat, finalOut: finalOut };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { TOKENS, D_MODEL, D_K, X, WQ, WK, WV, matmul,
     transpose, queries, keys, values, scores, softmaxRow, weights,
     outputs, permutedOutputs, positionalEncoding, BASE, headParams,
-    allHeadsParams, attentionParamsPerLayer, ffnParamsPerLayer };
+    allHeadsParams, attentionParamsPerLayer, ffnParamsPerLayer,
+    DEEP_TOKENS, DEEP_X, DEEP_W1Q, DEEP_W1K, DEEP_W1V, DEEP_W2Q,
+    DEEP_W2K, DEEP_W2V, DEEP_WO, deepHead, deepWalkthrough };
 }
 </script>
 
@@ -290,6 +375,179 @@ document.getElementById('causalBtn').addEventListener('click', function () {
   render();
 });
 render();
+</script>
+
+<script>
+// Deep walkthrough rendering. Every number below is computed by
+// core.js (deepWalkthrough) from the projection matrices; nothing
+// is hard-coded here except labels.
+function dfmt(v) {
+  if (v === -Infinity) return '-inf';
+  if (Number.isInteger(v)) return String(v);
+  if (Number.isInteger(v * 2)) return v.toFixed(1);
+  return v.toFixed(4);
+}
+function dvec(v) { return '[' + v.map(dfmt).join(', ') + ']'; }
+function matTable(M, rowLabels, caption) {
+  let h = '<div class="matwrap"><p class="matcap"><b>' + caption + '</b> (' +
+    M.length + ' x ' + M[0].length + ')</p><table class="mat">';
+  for (let i = 0; i < M.length; i++) {
+    h += '<tr>';
+    if (rowLabels) h += '<th class="rowlab">' + rowLabels[i] + '</th>';
+    h += M[i].map(function (v) { return '<td class="num">' + dfmt(v) + '</td>'; }).join('');
+    h += '</tr>';
+  }
+  return h + '</table></div>';
+}
+// One output slot of row x matrix, term by term: a0*b0 + a1*b1 + ...
+function slotTerms(row, M, j) {
+  return row.map(function (a, k) { return dfmt(a) + ' x ' + dfmt(M[k][j]); }).join(' + ');
+}
+
+const deep = deepWalkthrough();
+const h1 = deep.head1, h2 = deep.head2, h1m = deep.head1Masked;
+let deepMasked = true;
+
+function deepSteps() {
+  const w = h1.weights, V = h1.V;
+  const scaledVal = h1.scaledScores[0][0];
+  const expScaled = Math.exp(scaledVal);
+  const expSum = expScaled + 1;
+  const steps = [];
+
+  steps.push({
+    title: 'The setup: the paper, shrunk',
+    body:
+      '<p class="beats">In the paper each word is a 512-number embedding and 8 heads each work in dimension 64, because 512 / 8 = 64. Here each word is 4 numbers and 2 heads each work in dimension 2, because 4 / 2 = 2. The key fact to hold onto: <b>a head does not chop the vector into pieces</b>. It multiplies the embeddings by three learned projection matrices, W^Q, W^K, W^V, which shrink each word from d_model down to d_k. In the paper that shrink is 512 to 64; here it is 4 to 2. Different heads have different learned matrices, so they look for different relationships.</p>' +
+      '<table><tr><th>Setting</th><th>Real Transformer</th><th>This toy</th></tr>' +
+      '<tr><td>Words in sentence</td><td>any length n</td><td>2 ("cat", "sat")</td></tr>' +
+      '<tr><td>Embedding size d_model</td><td>512</td><td>4</td></tr>' +
+      '<tr><td>Heads h</td><td>8</td><td>2</td></tr>' +
+      '<tr><td>Inside each head, d_k = d_v</td><td>64 (512 / 8)</td><td>2 (4 / 2)</td></tr></table>' +
+      '<p class="beats">In self-attention, queries, keys, and values all start from the same embeddings. Our sentence is the 2 x 4 matrix X, one row per word:</p>' +
+      matTable(DEEP_X, DEEP_TOKENS, 'X, the embeddings')
+  });
+
+  steps.push({
+    title: 'Head 1 projects: X (2 x 4) times W (4 x 2) gives 2 x 2',
+    body:
+      '<p class="beats">Head 1 multiplies X by its three projection matrices. The <b>query</b> is what a word looks for, the <b>key</b> is what it advertises to others, the <b>value</b> is what it hands over if attended to. Shapes: (2 x 4) x (4 x 2) = (2 x 2). The inner 4s cancel; what survives is 2 words by 2 numbers.</p>' +
+      matTable(DEEP_W1Q, null, 'W1^Q') + matTable(DEEP_W1K, null, 'W1^K') +
+      matTable(DEEP_W1V, null, 'W1^V (same as W1^K here)') +
+      '<p class="beats">One row term by term, so the rhythm is visible. Matrix multiplication is multiply, then add, slot by slot. "Cat" row of X is ' + dvec(DEEP_X[0]) + '; its query Q1 row is:</p>' +
+      '<div class="arith">slot 1: ' + slotTerms(DEEP_X[0], DEEP_W1Q, 0) + ' = ' + dfmt(h1.Q[0][0]) + '<br>' +
+      'slot 2: ' + slotTerms(DEEP_X[0], DEEP_W1Q, 1) + ' = ' + dfmt(h1.Q[0][1]) + '</div>' +
+      '<p class="beats">Every other row works the same way. The three results:</p>' +
+      matTable(h1.Q, DEEP_TOKENS, 'Q1 = X W1^Q') +
+      matTable(h1.K, DEEP_TOKENS, 'K1 = X W1^K') +
+      matTable(h1.V, DEEP_TOKENS, 'V1 = X W1^V')
+  });
+
+  steps.push({
+    title: 'Head 1 scores, scales, and softmaxes',
+    body:
+      '<p class="beats">Scores compare every query against every key: Q1 K1^T, shapes (2 x 2) x (2 x 2) = (2 x 2). Entry (i, j) is the dot product of word i\'s query with word j\'s key. "Cat" query ' + dvec(h1.Q[0]) + ' against "cat" key ' + dvec(h1.K[0]) + ' scores ' + dfmt(h1.rawScores[0][0]) + '; against "sat" key ' + dvec(h1.K[1]) + ' it scores ' + dfmt(h1.rawScores[0][1]) + '. Then divide every score by sqrt(d_k) = sqrt(2) = ' + dfmt(Math.SQRT2) + ', the scaling that keeps softmax out of saturation.</p>' +
+      matTable(h1.rawScores, DEEP_TOKENS, 'scores Q1 K1^T') +
+      matTable(h1.scaledScores, DEEP_TOKENS, 'scaled, divided by sqrt(2)') +
+      '<p class="beats">Softmax runs row by row, turning each row of scores into weights that sum to 1. For the "cat" row [' + dfmt(scaledVal) + ', 0]: e^' + dfmt(scaledVal) + ' = ' + dfmt(expScaled) + ' and e^0 = 1, total ' + dfmt(expSum) + ', so the weights are ' + dfmt(expScaled) + ' / ' + dfmt(expSum) + ' = ' + dfmt(w[0][0]) + ' and 1 / ' + dfmt(expSum) + ' = ' + dfmt(w[0][1]) + '. "Sat" is the mirror image. (Rounded to two decimals these are the 0.80 / 0.20 you may have seen; exact is ' + dfmt(w[0][0]) + ' / ' + dfmt(w[0][1]) + '.)</p>' +
+      matTable(w, DEEP_TOKENS, 'attention weights, head 1')
+  });
+
+  function weightedSumRow(i) {
+    const a = w[i][0], b = w[i][1];
+    const pa = V[0].map(function (v) { return a * v; });
+    const pb = V[1].map(function (v) { return b * v; });
+    return '<div class="arith">"' + DEEP_TOKENS[i] + '" blends ' + dfmt(a) + ' of "cat" value and ' + dfmt(b) + ' of "sat" value<br>' +
+      'multiply: ' + dfmt(a) + ' x ' + dvec(V[0]) + ' = ' + dvec(pa) + '<br>' +
+      'multiply: ' + dfmt(b) + ' x ' + dvec(V[1]) + ' = ' + dvec(pb) + '<br>' +
+      'add slot by slot: ' + dvec(pa) + ' + ' + dvec(pb) + ' = ' + dvec(h1.out[i]) + '</div>';
+  }
+  steps.push({
+    title: 'Head 1 weighted sum: multiply first, then add',
+    body:
+      '<p class="beats">The output is weights times values, shapes (2 x 2) x (2 x 2) = (2 x 2). This is the step that reads as "both": you multiply each weight by its whole value vector first, both numbers inside the brackets, then add the resulting vectors slot by slot. That multiply-then-add is what "weighted sum" means, and it is also all matrix multiplication ever does.</p>' +
+      weightedSumRow(0) + weightedSumRow(1) +
+      matTable(h1.out, DEEP_TOKENS, 'head_1 output')
+  });
+
+  steps.push({
+    title: 'Head 2 runs in parallel, same steps, different matrices',
+    body:
+      '<p class="beats">At the exact same time, head 2 runs the identical steps with its own learned matrices. These are chosen so head 2 blends both words equally, a different relationship from head 1\'s mostly-self pattern. Its queries come out identical for both words and its keys identical too, so every score is ' + dfmt(h2.rawScores[0][0]) + ', scaled scores are all equal, and softmax gives exactly 50/50.</p>' +
+      matTable(DEEP_W2Q, null, 'W2^Q') + matTable(DEEP_W2K, null, 'W2^K') +
+      matTable(DEEP_W2V, null, 'W2^V') +
+      matTable(h2.Q, DEEP_TOKENS, 'Q2 = X W2^Q') +
+      matTable(h2.K, DEEP_TOKENS, 'K2 = X W2^K') +
+      matTable(h2.V, DEEP_TOKENS, 'V2 = X W2^V') +
+      matTable(h2.rawScores, DEEP_TOKENS, 'scores Q2 K2^T') +
+      matTable(h2.weights, DEEP_TOKENS, 'attention weights, head 2') +
+      '<p class="beats">Weighted sum, same rhythm: ' + dfmt(h2.weights[0][0]) + ' x ' + dvec(h2.V[0]) + ' + ' + dfmt(h2.weights[0][1]) + ' x ' + dvec(h2.V[1]) + ' = ' + dvec(h2.out[0]) + ' for both rows.</p>' +
+      matTable(h2.out, DEEP_TOKENS, 'head_2 output')
+  });
+
+  steps.push({
+    title: 'Concatenate the heads, mix with W^O, back to size 4',
+    body:
+      '<p class="beats">Glue the head outputs side by side: two 2 x 2 blocks become one 2 x 4, back to d_model. Then multiply by W^O, 4 x 4 here and 512 x 512 in the paper, shapes (2 x 4) x (4 x 4) = (2 x 4). W^O is learned too; it mixes the heads\' findings together so the next layer receives one blended representation per word, not two separate ones.</p>' +
+      matTable(deep.concat, DEEP_TOKENS, 'Concat(head_1, head_2)') +
+      matTable(DEEP_WO, null, 'W^O') +
+      '<p class="beats">The "cat" row term by term, multiply then add, one line per output slot:</p>' +
+      '<div class="arith">' + [0, 1, 2, 3].map(function (j) {
+        return 'slot ' + (j + 1) + ': ' + slotTerms(deep.concat[0], DEEP_WO, j) +
+          ' = ' + dfmt(deep.finalOut[0][j]);
+      }).join('<br>') + '</div>' +
+      matTable(deep.finalOut, DEEP_TOKENS, 'final output') +
+      '<p class="beats">Output size equals input size, 4 numbers per word, exactly what the next layer expects as its X. That shape preservation is why Transformer layers stack: each layer reads 512-wide representations and hands back 512-wide representations, richer each time.</p>'
+  });
+
+  const shown = deepMasked ? h1m : h1;
+  steps.push({
+    title: 'The decoder mask: "cat" may not peek at "sat"',
+    body:
+      '<p class="beats">In the decoder, position 1 must not see position 2, or the model could cheat by reading the word it is supposed to predict. The mask sets future scores to minus infinity before softmax, so their weights come out exactly 0 and the remaining weights renormalize. Toggle it and watch what changes: only the "cat" row. Masked, its score row is [' + dfmt(h1m.scaledScores[0][0]) + ', -inf], weights ' + dvec(h1m.weights[0]) + ', and its output is exactly its own value ' + dvec(h1m.out[0]) + ', no blending at all. The "sat" row is untouched, because by position 2 both words are in the past.</p>' +
+      '<div class="row"><button class="chipbtn togglebtn' + (deepMasked ? ' on' : '') +
+      '" id="deepMaskBtn">Causal mask: ' + (deepMasked ? 'on' : 'off') + '</button></div>' +
+      matTable(shown.scaledScores, DEEP_TOKENS, 'scaled scores, head 1' + (deepMasked ? ', masked' : '')) +
+      matTable(shown.weights, DEEP_TOKENS, 'weights, head 1' + (deepMasked ? ', masked' : '')) +
+      matTable(shown.out, DEEP_TOKENS, 'head_1 output' + (deepMasked ? ', masked' : ''))
+  });
+
+  steps.push({
+    title: 'Back to the real paper',
+    body:
+      '<p class="beats">Nothing about the equations changes at full size. X is n x 512 instead of 2 x 4. Eight heads each project 512 down to 64 instead of two heads projecting 4 down to 2. Scores, scaling by sqrt(64) = 8 instead of sqrt(2), softmax, weighted sum, concatenate eight 64-wide outputs back to 512, mix with a 512 x 512 W^O. Parameter counts: one head\'s W^Q is 512 x 64 = ' + headParams().toLocaleString('en-US') + '; all eight heads together are ' + allHeadsParams().toLocaleString('en-US') + ', exactly one 512 x 512 matrix, so multi-head costs no more parameters than one big head. W^Q, W^K, W^V, W^O together are ' + attentionParamsPerLayer().toLocaleString('en-US') + ' per layer.</p>' +
+      '<p class="beats"><b>Say it in the oral:</b> "Each head projects the 512-dimensional embeddings down to 64-dimensional queries, keys, and values with learned matrices, computes scaled dot-product attention, and the eight head outputs are concatenated back to 512 and mixed by an output projection, so the layer preserves shape and stacks. The heads are not slices of the embedding; they are separate learned views of it, which is why they can track different relationships at the same parameter cost as one large head."</p>'
+  });
+
+  return steps;
+}
+
+let deepIndex = 0;
+function renderDeep() {
+  const steps = deepSteps();
+  const s = steps[deepIndex];
+  document.getElementById('deepStep').innerHTML =
+    '<h2 style="font-size:18px;margin:10px 0 6px">Step ' + (deepIndex + 1) +
+    ' of ' + steps.length + ': ' + s.title + '</h2>' + s.body;
+  document.getElementById('deepWhere').textContent =
+    'Step ' + (deepIndex + 1) + ' of ' + steps.length;
+  document.getElementById('deepPrev').disabled = deepIndex === 0;
+  document.getElementById('deepNext').disabled = deepIndex === steps.length - 1;
+  const maskBtn = document.getElementById('deepMaskBtn');
+  if (maskBtn) {
+    maskBtn.addEventListener('click', function () {
+      deepMasked = !deepMasked;
+      renderDeep();
+    });
+  }
+}
+document.getElementById('deepPrev').addEventListener('click', function () {
+  if (deepIndex > 0) { deepIndex--; renderDeep(); }
+});
+document.getElementById('deepNext').addEventListener('click', function () {
+  if (deepIndex < deepSteps().length - 1) { deepIndex++; renderDeep(); }
+});
+renderDeep();
 </script>
 </body>
 </html>
