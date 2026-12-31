@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attention Lab: Vaswani et al. 2017, in your browser</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --surface: #ffffff; --surface2: #efeadf; --text: #1d1a16; --muted: #6b6459;
+    --border: #d8d2c4; --accent: #2563eb; --accent2: #0e7a3d; --warn: #b45309;
+    --g1: #2563eb; --g2: #d97706;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171512; --surface: #221f1b; --surface2: #2b2721; --text: #ece7dd; --muted: #a79d8d;
+      --border: #3d382f; --accent: #6ea8fe; --accent2: #4ade80; --warn: #fbbf24;
+      --g1: #6ea8fe; --g2: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: var(--bg); color: var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .card h2 { font-size: 20px; margin: 0 0 6px; }
+  .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
+  .beats b { color: var(--text); }
+  button { font-family: inherit; font-size: 15px; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; cursor: pointer; }
+  button.chipbtn { background: transparent; color: var(--text); border-color: var(--border); padding: 7px 13px; }
+  button.chipbtn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 10px 0; }
+  .status { font-size: 15px; min-height: 22px; margin-top: 10px; line-height: 1.5; }
+  .status .big, .big { font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td, th { border-bottom: 1px solid var(--border); padding: 7px 8px; text-align: left; }
+  th { color: var(--muted); font-weight: normal; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .foot { color: var(--muted); font-size: 13.5px; line-height: 1.55; margin-top: 22px; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; }
+  .bar { height: 14px; border-radius: 4px; min-width: 2px; }
+  .bar.data { background: var(--g1); }
+  .bar.gen { background: var(--g2); }
+  .legend { font-size: 13.5px; color: var(--muted); margin: 4px 0 0; }
+  .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: -1px; }
+  input[type="range"] { width: 260px; accent-color: var(--accent); }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <h1>Attention Lab</h1>
+  <p class="sub">Vaswani et al. (2017), "Attention Is All You Need," small enough to run in your browser. Four tokens, "the cat sat down," embedding dimension 4, one attention head with d_k = 2, and integer projection matrices so every number can be checked by hand. The toy and numbers are the same ones as the companion notebook (attention-is-all-you-need.ipynb): the "sat" row of attention weights is [0.1228, 0.5052, 0.2491, 0.1228], mostly looking at "cat," and its output vector is [0.6176, 2.1333]. No recurrence, no convolution: every position looks at every other position directly.</p>
+
+  <div class="card">
+    <h2>Words to nail down first</h2>
+    <p class="beats">A <b>token</b> is one unit of input, here one word. Its <b>embedding</b> is a vector of numbers representing it, dimension d_model. <b>Self-attention</b> lets each token build a new representation as a weighted sum of all tokens' vectors, weights computed from the tokens themselves. Each token produces three vectors by learned projections: a <b>query</b>, what I am looking for; a <b>key</b>, what I advertise; and a <b>value</b>, what I hand over if attended to. The match score between token i and token j is the dot product of i's query with j's key. <b>Softmax</b> turns a row of scores into weights that are positive and sum to 1. A <b>head</b> is one independent attention computation; <b>multi-head attention</b> runs several in parallel on smaller projections. <b>Positional encoding</b> is a position vector added to each embedding, because attention alone cannot tell word order.</p>
+  </div>
+
+  <div class="card">
+    <h2>The toy: one head over "the cat sat down"</h2>
+    <p class="beats"><b>This is what we start with:</b> embeddings of dimension 4 and integer projection matrices, giving queries, keys, and values of dimension 2. <b>This is what we do:</b> pick a token to be the asker, and toggle the two switches the paper introduces. <b>Scaling</b> divides scores by sqrt(d_k) before softmax; turn it off and the weights sharpen toward the biggest score, the saturation the paper warns about. The <b>causal mask</b> is the decoder's rule: a position may not attend to the future, so masked weights are exactly zero and the rest renormalize. Watch "sat": scaled and unmasked it puts 0.5052 on "cat"; masked, "down" drops out and "cat" rises to 0.5760.</p>
+    <div class="row" id="tokenBtns">
+      <button class="chipbtn tokenbtn" data-token="0">the asks</button>
+      <button class="chipbtn tokenbtn" data-token="1">cat asks</button>
+      <button class="chipbtn tokenbtn on" data-token="2">sat asks</button>
+      <button class="chipbtn tokenbtn" data-token="3">down asks</button>
+    </div>
+    <div class="row">
+      <button class="chipbtn togglebtn on" id="scaleBtn">Scale by sqrt(d_k): on</button>
+      <button class="chipbtn togglebtn" id="causalBtn">Causal mask: off</button>
+    </div>
+    <div id="weightTable"></div>
+    <div class="status" id="toyStatus"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 1: Queries, keys, values, and the score matrix</h2>
+    <p class="beats"><b>This is what we have:</b> Q = X W^Q, K = X W^K, V = X W^V, then scores = Q K^T. Row i of the score matrix is token i asking; column j is token j being asked about. The "sat" row is [1, 3, 2, 1]: its query [1, 1] matches "cat" key [3, 0] best, dot product 3. Divide by sqrt(2) to get [0.7071, 2.1213, 1.4142, 0.7071], softmax to get the weights [0.1228, 0.5052, 0.2491, 0.1228], and the output is that weighted sum of the value vectors: 0.1228*[1, 0] + 0.5052*[0, 3] + 0.2491*[1, 1] + 0.1228*[2, 3] = [0.6176, 2.1333]. Why scale at all: if query and key components are independent with mean 0 and variance 1, their dot product over d_k dimensions has variance d_k, so at d_k = 64 scores sprawl with standard deviation 8 and softmax saturates into near one-hot weights with vanishing gradients. Dividing by sqrt(d_k) restores variance 1.</p>
+    <div id="scoreTable"></div>
+  </div>
+
+  <div class="card">
+    <h2>Step 2: Multi-head attention costs nothing extra</h2>
+    <p class="beats"><b>This is what we do:</b> run h heads in parallel, each on projections of dimension d_k = d_model / h, concatenate, and mix with an output projection. Base model arithmetic: d_model = 512, h = 8, d_k = 64. One head's query projection is 512 x 64 = 32,768 parameters; all 8 heads together are 262,144, exactly one 512 x 512 matrix, the same as a single big head. Attention as a whole, W^Q, W^K, W^V, W^O, is 4 x 512 x 512 = 1,048,576 parameters per layer; the feed-forward network, 512 to 2048 and back, is 2,097,152. What the split buys is several different attention patterns at once, one head tracking syntax, another coreference, instead of one averaged pattern.</p>
+  </div>
+
+  <div class="card">
+    <h2>Step 3: Without positional encoding, order is invisible</h2>
+    <p class="beats"><b>This is what we have:</b> attention is permutation equivariant. Shuffle the toy tokens and every output shuffles identically; the computation has no idea which token came first. "Cat sat" and "sat cat" are the same bag. The fix is to add a positional encoding vector to each embedding before anything else: sines and cosines at geometrically spaced frequencies, PE(pos, 2i) = sin(pos / 10000^(2i/d)), PE(pos, 2i+1) = cos(pos / 10000^(2i/d)). At toy dimension 4: position 0 gets [0, 1, 0, 1], position 1 gets [0.8415, 0.5403, 0.0100, 1.0000], position 2 gets [0.9093, -0.4161, 0.0200, 0.9998]. Each position gets a unique fingerprint, and relative offsets are linear functions of it, which the paper chose hoping the model could learn to attend by relative distance.</p>
+    <div id="peTable"></div>
+  </div>
+
+  <div class="card">
+    <h2>Complexity, results, and what to say about them</h2>
+    <p class="beats">The paper's Table 1 is the argument. Per layer, self-attention costs O(n^2 d) work for sequence length n, but only O(1) sequential operations, everything parallel, and the path between any two positions is O(1). A recurrent layer costs O(n d^2) work, O(n) sequential steps that cannot be parallelized, and O(n) path length between distant words, which is where gradients and memory go to die. When n is smaller than d, as in the paper's translation setting, self-attention is also cheaper outright. Results: base model 27.3 BLEU on English-German, big model 28.4, a new state of the art at a fraction of the training cost; English-French 38.1 base, 41.0 big. Limitations to name cold: the n^2 term means memory and compute grow quadratically in sequence length, which is the bottleneck every long-context method since has attacked; the model has no built-in sequence bias, so it is data hungry compared with recurrent or convolutional models; and attention weights are not automatically explanations. The lineage to state plainly: BERT, paper 2 on this list, is the encoder half pretrained bidirectionally; modern LLMs are the decoder half, causal mask and all, scaled.</p>
+  </div>
+
+  <p class="foot">Companion notebook: attention-is-all-you-need.ipynb, same toy, same numbers, with checkpoint questions. Paper: Ashish Vaswani et al., "Attention Is All You Need," NeurIPS 2017, paper 21 on the comps reading list.</p>
+</div>
+
+<script>
+// Attention Lab core: Vaswani et al. (2017), "Attention Is All You
+// Need," on the same toy and the same numbers as the companion
+// notebook (attention-is-all-you-need.ipynb). Four tokens, "the cat
+// sat down," embedding dimension d_model = 4, one attention head
+// with d_k = d_v = 2. Queries, keys, and values come from explicit
+// projection matrices, so every number can be checked by hand.
+// Headline: the "sat" row of attention weights is
+// [0.1228, 0.5052, 0.2491, 0.1228], mostly looking at "cat," and
+// its output vector is [0.6176, 2.1333].
+// Plain JavaScript, no dependencies. Works in the browser and in Node.
+
+const TOKENS = ['the', 'cat', 'sat', 'down'];
+const D_MODEL = 4;
+const D_K = 2;
+
+// Token embeddings, one row per token.
+const X = [
+  [1, 0, 0, 0],   // the
+  [0, 2, 0, 1],   // cat
+  [1, 1, 0, 0],   // sat
+  [0, 0, 2, 1]    // down
+];
+
+// Projection matrices, each 4 x 2. In the paper these are learned;
+// here they are fixed small integers so the arithmetic is visible.
+const WQ = [[1, 0], [0, 1], [1, 0], [0, 0]];
+const WK = [[0, 1], [1, 0], [0, 0], [1, 0]];
+const WV = [[1, 0], [0, 1], [1, 1], [0, 1]];
+
+function matmul(A, B) {
+  const rows = A.length, inner = B.length, cols = B[0].length;
+  const out = [];
+  for (let i = 0; i < rows; i++) {
+    out.push([]);
+    for (let j = 0; j < cols; j++) {
+      let s = 0;
+      for (let k = 0; k < inner; k++) s += A[i][k] * B[k][j];
+      out[i].push(s);
+    }
+  }
+  return out;
+}
+function transpose(A) {
+  return A[0].map(function (_, j) { return A.map(function (row) { return row[j]; }); });
+}
+
+// Q: what each token is looking for. K: what each token advertises.
+// V: what each token hands over if attended to.
+function queries() { return matmul(X, WQ); }
+function keys() { return matmul(X, WK); }
+function values() { return matmul(X, WV); }
+
+// Raw match scores Q K^T: entry (i, j) is how well token i's query
+// matches token j's key, a plain dot product.
+function scores() { return matmul(queries(), transpose(keys())); }
+
+function softmaxRow(row) {
+  const m = Math.max.apply(null, row);
+  const exps = row.map(function (v) { return Math.exp(v - m); });
+  const total = exps.reduce(function (a, b) { return a + b; }, 0);
+  return exps.map(function (v) { return v / total; });
+}
+
+// Scaled dot-product attention weights. Options:
+//   scale: divide scores by sqrt(d_k) before softmax (the paper's
+//     move; without it, large dot products saturate the softmax).
+//   causal: decoder mask; position i may only attend to positions
+//     j <= i, so it cannot peek at the future.
+function weights(opts) {
+  const o = opts || {};
+  const scale = o.scale !== false;
+  const causal = o.causal === true;
+  const S = scores();
+  return S.map(function (row, i) {
+    const adjusted = row.map(function (v, j) {
+      let s = scale ? v / Math.sqrt(D_K) : v;
+      if (causal && j > i) s = -1e9;
+      return s;
+    });
+    return softmaxRow(adjusted);
+  });
+}
+
+// Output rows: each token's new representation is the weighted sum
+// of all value vectors, weights from its own attention row.
+function outputs(opts) { return matmul(weights(opts), values()); }
+
+// Permutation check: without positional encoding, attention is
+// permutation equivariant. Shuffle the tokens and the outputs
+// shuffle identically; the model cannot tell word order at all.
+function permutedOutputs(perm) {
+  const Q = queries(), K = keys(), V = values();
+  const pick = function (M) { return perm.map(function (i) { return M[i]; }); };
+  const S = matmul(pick(Q), transpose(pick(K)));
+  const W = S.map(function (row) {
+    return softmaxRow(row.map(function (v) { return v / Math.sqrt(D_K); }));
+  });
+  return matmul(W, pick(V));
+}
+
+// Sinusoidal positional encoding for one position, dimension d:
+// PE(pos, 2i) = sin(pos / 10000^(2i/d)), PE(pos, 2i+1) = cos(...).
+// Added to the embedding so order information enters the model.
+function positionalEncoding(pos, d) {
+  const pe = [];
+  for (let j = 0; j < d; j++) {
+    const i = Math.floor(j / 2);
+    const angle = pos / Math.pow(10000, (2 * i) / d);
+    pe.push(j % 2 === 0 ? Math.sin(angle) : Math.cos(angle));
+  }
+  return pe;
+}
+
+// Paper-scale arithmetic, base model: d_model = 512, h = 8 heads,
+// d_k = d_v = 64, d_ff = 2048, N = 6 layers.
+const BASE = { dModel: 512, heads: 8, dK: 64, dFF: 2048, layers: 6 };
+// One head's Q projection: d_model x d_k. All 8 heads together:
+// 512 x 512, the same as one big head. Multi-head is free in
+// parameters; it buys several different attention patterns.
+function headParams() { return BASE.dModel * BASE.dK; }
+function allHeadsParams() { return BASE.heads * headParams(); }
+function attentionParamsPerLayer() {
+  // W^Q, W^K, W^V across all heads, plus output projection W^O.
+  return 4 * BASE.dModel * BASE.dModel;
+}
+function ffnParamsPerLayer() { return 2 * BASE.dModel * BASE.dFF; }
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { TOKENS, D_MODEL, D_K, X, WQ, WK, WV, matmul,
+    transpose, queries, keys, values, scores, softmaxRow, weights,
+    outputs, permutedOutputs, positionalEncoding, BASE, headParams,
+    allHeadsParams, attentionParamsPerLayer, ffnParamsPerLayer };
+}
+</script>
+
+<script>
+function fmt(x) { return x.toFixed(4); }
+let currentToken = 2, useScale = true, useCausal = false;
+function vec(v) { return '[' + v.map(fmt).join(', ') + ']'; }
+function render() {
+  const W = weights({ scale: useScale, causal: useCausal });
+  const O = outputs({ scale: useScale, causal: useCausal });
+  const V = values(), S = scores();
+  const i = currentToken;
+  let html = '<table><tr><th>"' + TOKENS[i] + '" attends to</th><th>raw score</th><th>weight</th><th></th><th>value handed over</th></tr>';
+  for (let j = 0; j < 4; j++) {
+    html += '<tr><td>' + TOKENS[j] + '</td><td class="num">' + S[i][j].toFixed(0) +
+      '</td><td class="num">' + fmt(W[i][j]) +
+      '</td><td style="width:30%"><div class="bar data" style="width:' + (W[i][j] * 100) + '%"></div></td>' +
+      '<td class="num">[' + V[j].join(', ') + ']</td></tr>';
+  }
+  html += '</table>';
+  document.getElementById('weightTable').innerHTML = html;
+  document.getElementById('toyStatus').innerHTML =
+    'Output for "' + TOKENS[i] + '" = weighted sum of values = <span class="big">' +
+    vec(O[i]) + '</span>' + (useScale ? '' : ' (unscaled: sharper weights, same winner)') +
+    (useCausal ? ' (causal mask on: future weights are exactly 0)' : '') + '.';
+  let t = '<table><tr><th>scores Q K^T</th>' + TOKENS.map(x => '<th>' + x + '</th>').join('') + '</tr>';
+  for (let a = 0; a < 4; a++) {
+    t += '<tr><td>' + TOKENS[a] + '</td>' + S[a].map(v => '<td class="num">' + v.toFixed(0) + '</td>').join('') + '</tr>';
+  }
+  t += '</table>';
+  document.getElementById('scoreTable').innerHTML = t;
+  let p = '<table><tr><th>position</th><th>positional encoding (d = 4)</th></tr>';
+  for (let pos = 0; pos < 4; pos++) {
+    p += '<tr><td class="num">' + pos + '</td><td class="num">' + vec(positionalEncoding(pos, 4)) + '</td></tr>';
+  }
+  p += '</table>';
+  document.getElementById('peTable').innerHTML = p;
+}
+document.querySelectorAll('.tokenbtn').forEach(function (b) {
+  b.addEventListener('click', function () {
+    document.querySelectorAll('.tokenbtn').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    currentToken = parseInt(b.dataset.token, 10);
+    render();
+  });
+});
+document.getElementById('scaleBtn').addEventListener('click', function () {
+  useScale = !useScale;
+  this.classList.toggle('on', useScale);
+  this.textContent = 'Scale by sqrt(d_k): ' + (useScale ? 'on' : 'off');
+  render();
+});
+document.getElementById('causalBtn').addEventListener('click', function () {
+  useCausal = !useCausal;
+  this.classList.toggle('on', useCausal);
+  this.textContent = 'Causal mask: ' + (useCausal ? 'on' : 'off');
+  render();
+});
+render();
+</script>
+</body>
+</html>

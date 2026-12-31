@@ -1,0 +1,45 @@
+# Vaswani branch: learning kit
+
+Paper: Ashish Vaswani et al. (2017), "Attention Is All You Need," *NeurIPS 2017*. This is paper 21 on the comps reading list.
+
+Work through the files in this order.
+
+1. `attention-is-all-you-need.ipynb`: the mechanism built by hand in numpy on a toy small enough to check every number. Four tokens, "the cat sat down," d_model = 4, one head with d_k = 2, integer projection matrices. Queries, keys, and values computed explicitly; scores Q K^T; scaling by sqrt(d_k) with the variance argument verified by simulation; softmax weights; outputs as weighted sums of values, the "sat" row term by term. Then the causal mask, multi-head parameter arithmetic for the base model, permutation equivariance proved on the toy, positional encoding values, and the complexity table. Every step follows the same four beats: this is what we start with, next this is what we have, next this is what we do, next this is what this is. The notebook is already executed, so the outputs are in the file.
+2. `attention-lab/`: the same toy and the same numbers as the notebook, as a clickable page. Pick which token asks, toggle the sqrt(d_k) scaling off to watch the weights sharpen, toggle the causal mask on to watch future weights go to exactly zero. Score matrix and positional encoding table included.
+3. This file: how the architecture works in plain words, the numbers a committee can ask for, the limitations, and practice questions with model answers at oral exam length.
+
+The one sentence version of the whole paper: throw out recurrence and convolution entirely, let every position in a sequence look directly at every other position through scaled dot-product attention, and sequence modeling gets both faster to train and better at long-range dependencies.
+
+## How the architecture works, in plain words
+
+Start with the problem. Recurrent models read a sequence one token at a time, carrying a hidden state. That serializes training, step t waits on step t-1, and it makes the path between distant words run through every step in between, O(n) hops where gradients and information degrade. Attention had been used as an add-on to let a decoder look back at encoder states. Vaswani et al. remove the recurrent model underneath and keep only the looking.
+
+The operation: each token's embedding, dimension d_model = 512 in the base model, is projected three ways. The query is what the token is looking for, the key is what it advertises, the value is what it hands over. Scores are query-key dot products, scaled by 1/sqrt(d_k), softmaxed row-wise into weights, and each output is the weighted sum of values: Attention(Q, K, V) = softmax(Q K^T / sqrt(d_k)) V. In the toy, "sat" asks with query [1, 1], matches the "cat" key [3, 0] best, and its weights [0.1228, 0.5052, 0.2491, 0.1228] make its output [0.6176, 2.1333], mostly "cat" value. The scaling is not decoration: dot products of d_k-dimensional unit-variance vectors have variance d_k, so unscaled scores at d_k = 64 sprawl with standard deviation 8, softmax saturates, gradients vanish. Dividing by sqrt(d_k) restores variance 1.
+
+Around that operation: multi-head attention runs h = 8 heads in parallel at d_k = 64 each, concatenated and mixed by an output projection, several relation types at once for the same parameter count as one big head. The decoder adds a causal mask, future positions set to negative infinity before softmax, so generation cannot cheat; masked "sat" in the toy is [0.1400, 0.5760, 0.2840, 0]. Positional encodings, sines and cosines at geometrically spaced frequencies, are added to the embeddings because attention alone is permutation equivariant and order-blind. Each sublayer, attention and position-wise feed-forward (512 to 2048 and back), is wrapped in a residual connection and layer normalization. Six encoder layers, six decoder layers, cross-attention from decoder queries to encoder keys and values in between.
+
+## The numbers to have ready
+
+Toy numbers from the notebook, if asked to compute live. Scores Q K^T, rows the, cat, sat, down: [0, 3, 1, 1], [2, 0, 2, 0], [1, 3, 2, 1], [0, 6, 2, 2]. Scaled weights: the [0.0746, 0.6226, 0.1514, 0.1514], cat [0.4022, 0.0978, 0.4022, 0.0978], sat [0.1228, 0.5052, 0.2491, 0.1228], down [0.0127, 0.8829, 0.0522, 0.0522]. Outputs: the [0.5287, 2.4734], cat [1.0000, 0.9889], sat [0.6176, 2.1333], down [0.1692, 2.8576]. Unscaled sat weights [0.0826, 0.6103, 0.2245, 0.0826], sharper, same winner. Causal-masked sat [0.1400, 0.5760, 0.2840, 0], output [0.4240, 2.0119]. Positional encodings at d = 4: pos 0 [0, 1, 0, 1], pos 1 [0.8415, 0.5403, 0.0100, 1.0000], pos 2 [0.9093, -0.4161, 0.0200, 0.9998].
+
+Base model: d_model = 512, h = 8 heads, d_k = d_v = 64, d_ff = 2048, N = 6 layers, dropout 0.1, about 65 million parameters. One head's W^Q is 512 x 64 = 32,768; all heads 262,144, one 512 x 512 matrix. Attention per layer 1,048,576 parameters; feed-forward per layer 2,097,152. Big model: d_model = 1024, d_ff = 4096, h = 16, about 213 million parameters. Results: English-German 27.3 BLEU base, 28.4 big, new state of the art; English-French 38.1 base, 41.0 big; big model trained 3.5 days on 8 P100s. Ablations: single head 0.9 BLEU worse than 8 heads; reducing d_k hurts; learned positional embeddings tie the sinusoid. Complexity per layer: self-attention O(n^2 d) work, O(1) sequential operations, O(1) path length; recurrent O(n d^2), O(n), O(n); convolutional O(k n d^2), O(1), O(log_k n).
+
+## Mock oral questions, with model answers
+
+**Q1. What is the contribution? Attention already existed.**
+Attention as an add-on existed; the contribution is showing attention alone suffices. Remove recurrence and convolution, inject position through encodings, stack self-attention and feed-forward layers with residuals, and the model beats the recurrent state of the art on translation while training fully in parallel across positions. The architecture, not the attention mechanism in isolation, is the claim, and BERT and modern LLMs are its two halves scaled.
+
+**Q2. Derive the scaling by sqrt(d_k).**
+Assume query and key components are independent with mean 0 and variance 1. The dot product sums d_k such products, each mean 0, variance 1, so the sum has mean 0 and variance d_k, standard deviation sqrt(d_k), 8 at d_k = 64. Softmax over scores spread that wide is nearly one-hot, and its gradients there are near zero, so learning stalls. Dividing scores by sqrt(d_k) makes the variance 1 at any dimension. In the toy at d_k = 2 the effect is mild, sat's top weight 0.5052 scaled against 0.6103 unscaled; at paper scale it is the difference between training and not.
+
+**Q3. Queries, keys, values: why three projections instead of attending with the embeddings directly?**
+Because asking, advertising, and handing over are different jobs. A verb's query should match a subject's key, but what the verb needs to receive is the subject's identity and number, not the advertisement itself. Separate learned projections let the model decouple matching from content transfer, and let the same token play different roles in different heads. With raw embeddings, similarity would be symmetric and content would be forced to equal the matching signal.
+
+**Q4. Why multi-head, and what does it cost?**
+One head produces one weighted average, blending every relation a token participates in. Multiple heads let different subspaces track different relations, syntax in one, coreference in another, simultaneously. It costs nothing extra in parameters: h heads at d_k = d_model / h have the same total projection size as one head at d_model, 8 x 512 x 64 = 262,144 = 512 x 512 in the base model. The ablation backs it: one head loses 0.9 BLEU, and too many heads also hurts as each head's dimension shrinks.
+
+**Q5. What breaks without positional encoding?**
+Word order. Self-attention is permutation equivariant: shuffle the input tokens and the outputs shuffle identically, which the notebook verifies exactly on the toy. The model sees a bag of tokens and cannot distinguish "dog bites man" from "man bites dog." Positional encodings added to the embeddings break the symmetry; the paper uses sines and cosines at geometrically spaced frequencies so each position has a unique fingerprint and relative offsets are linear functions of it.
+
+**Q6. Limitations, and how do BERT and LLMs descend from this?**
+The quadratic term: O(n^2 d) work and an n x n attention matrix cap sequence length, the bottleneck most efficient-attention and state-space work since has attacked. No built-in locality or order bias, so the model is data hungry relative to recurrent or convolutional models. Attention weights are not faithful explanations. Descendants: BERT, paper 2 on this list, is the encoder stack with no causal mask, pretrained by masked language modeling for bidirectional representations. Modern LLMs are the decoder stack, causal mask, next-token training, scaled in depth, width, context, and data. Same operation, opposite halves of the original encoder-decoder.
