@@ -20,6 +20,7 @@
   .wrap { max-width: 880px; margin: 0 auto; padding: 24px 18px 60px; }
   h1 { font-size: 28px; margin: 8px 0 4px; }
   .sub { color: var(--muted); font-size: 16px; margin: 0 0 20px; line-height: 1.5; }
+  a { color: var(--accent); }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
   .card h2 { font-size: 20px; margin: 0 0 6px; }
   .beats { color: var(--muted); font-size: 15px; line-height: 1.55; margin: 6px 0 12px; }
@@ -63,6 +64,7 @@
 <div class="wrap">
   <h1>Attention Lab</h1>
   <p class="sub">Vaswani et al. (2017), "Attention Is All You Need," small enough to run in your browser. Four tokens, "the cat sat down," embedding dimension 4, one attention head with d_k = 2, and integer projection matrices so every number can be checked by hand. The toy and numbers are the same ones as the companion notebook (attention-is-all-you-need.ipynb): the "sat" row of attention weights is [0.1228, 0.5052, 0.2491, 0.1228], mostly looking at "cat," and its output vector is [0.6176, 2.1333]. No recurrence, no convolution: every position looks at every other position directly.</p>
+  <p class="sub">Practice by hand: the <a href="workbook.html">Transformer workbook</a> takes the paper from embeddings to the loss in 15 steps. You type every number, the page checks each one, gives up to three hints per task, and deals fresh numbers so you can repeat a step until it holds.</p>
 
   <div class="card">
     <h2>Words to nail down first</h2>
